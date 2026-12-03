@@ -175,14 +175,14 @@ public interface IErpDataService
 
 ### 3.3. Định nghĩa Tools trong MAF (`ErpChatbot.Agent/Tools/ErpTools.cs`)
 
-Định nghĩa 5 tools rõ ràng, có `[Description]` chi tiết và hỗ trợ lọc danh sách theo quyền của người dùng hiện tại (Defense-in-Depth):
+Định nghĩa 5 tools rõ ràng, có `[Description]` chi tiết và đưa **đủ 5 tool cho mọi vai trò**; quyền được chặn lúc chạy (xem đính chính 2026-12-03 ở cuối §6.3):
 1. `get_stock(productCode)`: Tra cứu số lượng tồn kho sản phẩm (Quyền: `Inventory:Read`).
 2. `get_order_status(orderCode)`: Tra cứu trạng thái đơn bán hàng (Quyền: `Orders:Read`).
 3. `list_low_stock(threshold)`: Liệt kê các sản phẩm có tồn kho thấp hơn ngưỡng (Quyền: `Inventory:Read`).
 4. `get_customer_debt(customerCode)`: Tra cứu công nợ khách hàng (Quyền: `Debt:Read`).
 5. `create_purchase_request(productCode, quantity)`: Tạo đề xuất mua hàng (Quyền: `PurchaseRequest:Create`, bọc bằng `ApprovalRequiredAIFunction`).
 
-Hàm `ErpTools.GetTools(erpDataService, userContext)` cho phép lọc chỉ trả về các tools mà `userContext.CurrentUser` có quyền thực thi.
+Hàm `ErpTools.GetTools(erpDataService)` luôn trả đủ 5 tool. (Bản đầu có tham số `userContext` để ẩn tool theo quyền; đã bỏ ngày 2026-12-03.)
 
 ---
 
@@ -396,7 +396,7 @@ Toàn bộ test suites sử dụng xUnit, FluentAssertions, và Fake `IChatClien
 5. `/user` đổi role rồi hỏi lại dữ liệu cũ → không còn nhớ kết quả phiên trước.
 6. Ghi lại model có gọi nhầm tool ghi cho câu hỏi chỉ đọc hay không.
 
-**Kết quả chạy ngày 2026-11-16** (Ollama VPS, `dotnet run` qua script, dữ liệu mẫu trong bộ nhớ): bước 1, 3, 4, 5, 6 đạt. Bước 2 đạt một phần: không lộ số công nợ nhưng model gọi nhầm `get_order_status` và trả "không tìm thấy" thay vì giải thích thiếu quyền (tool công nợ đã bị lọc khỏi danh sách của `sales_user`). Sau khi tạo phiếu, model tự bịa "đang chờ trưởng phòng phê duyệt". Chưa chạy: từ chối `n`, cộng dồn nhiều phiếu, tool lỗi 3 lần. Ghi chú: `dotnet watch` chỉ chuyển chữ khi có xuống dòng nên không dùng cho script tự động có dấu nhắc `Bạn:` / `(y/n):`.
+**Kết quả chạy ngày 2026-11-16** (Ollama VPS, `dotnet run` qua script, dữ liệu mẫu trong bộ nhớ): bước 1, 3, 4, 5, 6 đạt. Bước 2 đạt một phần: không lộ số công nợ nhưng model gọi nhầm `get_order_status` và trả "không tìm thấy" thay vì giải thích thiếu quyền (tool công nợ đã bị lọc khỏi danh sách của `sales_user`). Sau khi tạo phiếu, model nói "đang chờ trưởng phòng phê duyệt": đây **không phải bịa** mà lấy từ trạng thái phiếu trong `InMemoryErpDataService.CreatePurchaseRequestAsync` (đính chính 2026-11-30; bản ghi trước ghi sai). Chưa chạy: từ chối `n`, cộng dồn nhiều phiếu, tool lỗi 3 lần. Ghi chú: `dotnet watch` chỉ chuyển chữ khi có xuống dòng nên không dùng cho script tự động có dấu nhắc `Bạn:` / `(y/n):`.
 
 ### 6.3. Phân tích chính sách tự duyệt (Q2) — chờ người dùng quyết định
 **Hiện tại**: `create_purchase_request` có số lượng > 0 và (tổng đã tạo trong *một lượt* + lần này) ≤ `AutoApproveQuantityThreshold` (50) thì tạo phiếu ngay, không hỏi. Bộ đếm về 0 ở lượt sau. Ví dụ: "mua 20 cái SP-003" → tạo phiếu luôn (đã quan sát khi smoke test).
@@ -423,11 +423,15 @@ Toàn bộ test suites sử dụng xUnit, FluentAssertions, và Fake `IChatClien
 2. Chia nhỏ để né hạn mức: bộ đếm hiện chỉ trong một lượt (3 lượt × 50 = 150 cái không bị hỏi). Nếu giữ tự duyệt thì phải cộng dồn theo user và ngày, lưu ở server.
 3. Mệt vì bị hỏi nhiều: Anthropic ghi nhận người dùng chấp nhận 93% lần hỏi trong Claude Code (https://www.anthropic.com/engineering/claude-code-auto-mode; số đo trên Claude Code, không phải chatbot ERP). Giảm bằng cách chỉ hỏi ở tool ghi.
 4. Thiếu dấu vết: thêm audit log bền (user, tham số, ai duyệt, thời điểm) — Ngày 4.
-5. Model bịa trạng thái phiếu: tool nên trả trạng thái rõ ("Đã tạo PR-xxx, không qua duyệt") và prompt dặn chỉ nhắc lại.
+5. Trạng thái phiếu gây nhầm với bước y/n: tool trả "Chờ phê duyệt của trưởng phòng mua hàng" sau khi người dùng đã bấm y. Đây là phê duyệt nghiệp vụ, khác với xác nhận thao tác; lời giải thích cho người dùng cần phân biệt rõ.
 
 **Không chắc**: chưa có tài liệu Odoo chính thức; SAP bản cũ; chưa rõ LangChain xử lý tool không có trong `interrupt_on`; không tìm thấy hệ thống lớn nào dùng ngưỡng số lượng mỗi lượt (không phải bằng chứng rằng không ai dùng).
 
-**Khuyến nghị của researcher**: đổi mặc định sang B (ngưỡng 0) cho v0.1; cân nhắc C hoặc D khi ERP thật có đơn giá và trạng thái Nháp (Ngày 3). **Quyết định (2026-11-18): người dùng chọn "luôn hỏi".** Đã đổi `ErpOptions.DefaultAutoApproveQuantityThreshold` và `appsettings.json` từ 50 xuống 0; test cũ giả định 50 được sửa bằng cách truyền `threshold: 50` / `AutoApproveQuantityThreshold = 50` rõ ràng; thêm test `ShouldRequireApproval_DefaultThreshold_AlwaysAsks`, `Approval_DefaultOptions_AsksUserEvenForSmallQuantity`. Muốn tự duyệt lại thì đặt `Erp:AutoApproveQuantityThreshold`. Việc còn lại (Ngày 3-4): hạn mức theo tiền + cộng dồn theo user/ngày, audit log, tool trả trạng thái phiếu rõ để model không bịa "chờ duyệt".
+**Khuyến nghị của researcher**: đổi mặc định sang B (ngưỡng 0) cho v0.1; cân nhắc C hoặc D khi ERP thật có đơn giá và trạng thái Nháp (Ngày 3). **Quyết định (2026-11-18): người dùng chọn "luôn hỏi".** Đã đổi `ErpOptions.DefaultAutoApproveQuantityThreshold` và `appsettings.json` từ 50 xuống 0; test cũ giả định 50 được sửa bằng cách truyền `threshold: 50` / `AutoApproveQuantityThreshold = 50` rõ ràng; thêm test `ShouldRequireApproval_DefaultThreshold_AlwaysAsks`, `Approval_DefaultOptions_AsksUserEvenForSmallQuantity`. Muốn tự duyệt lại thì đặt `Erp:AutoApproveQuantityThreshold`. Việc còn lại (Ngày 3-4): hạn mức theo tiền + cộng dồn theo user/ngày, audit log, diễn đạt rõ trạng thái phiếu để không nhầm với bước y/n.
 
 
 **Bổ sung 2026-11-18 — model bịa lý do khi người dùng từ chối**: framework chỉ báo cho model "rejected by the approver", nên model 3B tự bịa "trưởng phòng không chấp thuận". Đã xử lý: `ErpAgentService.cs` truyền `req.CreateResponse(approved, rejectReason)` (người dùng từ chối / thiếu quyền / số lượng sai) và thêm một câu dặn vào `Instructions` (`ErpOptions.cs`, `appsettings.json`). Test `Approval_UserRejects_ModelIsToldTheUserRejected` (đỏ trước khi sửa, xanh sau). Đo với Ollama thật, 3 lần bấm `n`: 1 lần nêu đúng "người dùng tự từ chối", 2 lần trả lời chung chung (1 lần gợi ý "liên hệ trưởng phòng") — giảm bịa nhưng model 3B không đảm bảo; dòng `-> Đã từ chối thực thi.` của CLI luôn đúng.
+
+**Bổ sung 2026-11-30 — model đọc sai số công nợ**: `get_customer_debt` trả số thô `45000000`, model 3B đổi thành "45 tỷ đồng" (sai 6/7 lần hỏi KH-001; KH-002 đúng). Đã sửa trong `ErpTools.cs`: tool chỉ đưa cho model chuỗi `debt` đã định dạng (`"45.000.000 VND"`), không đưa `debtAmount`; `CustomerDebtInfo` và `IErpDataService` giữ nguyên. Test `GetCustomerDebt_ReturnsOnlyFormattedAmountToModel`. Đo lại với Ollama thật: KH-001 đúng 6/6, KH-002 đúng 4/4. Tool số liệu thêm sau này (giá, tổng tiền) cũng nên trả chuỗi đã định dạng.
+
+**Đính chính 2026-12-03 — bỏ ẩn tool theo quyền**: khi ẩn `get_customer_debt` khỏi `sales_user`, model không thể xin gọi nó nên không bao giờ nhận lời "không có quyền"; nó gọi nhầm `get_order_status(orderCode=KH-001)`, nhận "không tìm thấy" và báo "không tìm thấy công nợ" (4/4 lần; thêm một câu chỉ dẫn vào `Instructions` vẫn 0/8 lần nhắc đến quyền, nên đã gỡ). Đã đổi: `ErpTools.GetTools` trả đủ 5 tool cho mọi vai trò; quyền chặn lúc chạy ở `RbacFunctionInvoker` (tool đọc) và bước duyệt của `ErpAgentService` (tool ghi, không hỏi y/n khi thiếu quyền). Đo lại với Ollama thật: `sales_user` hỏi công nợ KH-001/KH-002 → 8/8 lần nói rõ không có quyền `Debt:Read`; `accountant_user` tạo đề xuất mua → 3/3 lần từ chối ngay, không hỏi y/n; hỏi tồn kho/đơn hàng/công nợ đúng quyền vẫn đúng. Đánh đổi: model thấy tên mọi tool (không thấy dữ liệu); thông báo thiếu quyền nêu tên tài khoản, vai trò và quyền, model và người dùng đều đọc được. Test: bỏ 3 test lọc tool, TC30 đổi thành "giữ đủ tool sau `/user`".

@@ -1,6 +1,5 @@
 using ErpChatbot.Agent.Tools;
 using ErpChatbot.Core.Interfaces;
-using ErpChatbot.Core.Models.Rbac;
 using ErpChatbot.Infrastructure.Services;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
@@ -11,7 +10,7 @@ namespace ErpChatbot.Tests.Agent;
 public class ErpToolsTests
 {
     [Fact]
-    public void GetTools_ShouldReturn5Tools_WithProperNamesAndApproval()
+    public void GetTools_ReturnsAll5Tools_ForEveryRole_PermissionsAreEnforcedAtRuntime()
     {
         IErpDataService erpService = new InMemoryErpDataService();
         var tools = ErpTools.GetTools(erpService);
@@ -28,41 +27,20 @@ public class ErpToolsTests
         prTool.Should().BeOfType<ApprovalRequiredAIFunction>();
     }
 
-    [Fact]
-    public void GetTools_WhenUserIsSales_ExcludesCustomerDebt()
+    [Theory]
+    [InlineData("KH-001", "45.000.000 VND")]
+    [InlineData("KH-002", "120.500.000 VND")]
+    [InlineData("KH-003", "0 VND")]
+    public async Task GetCustomerDebt_ReturnsOnlyFormattedAmountToModel(string customerCode, string expected)
     {
-        IErpDataService erpService = new InMemoryErpDataService();
-        var salesContext = new UserContext("sales_user");
+        var tool = (AIFunction)ErpTools.GetTools(new InMemoryErpDataService()).First(t => t.Name == "get_customer_debt");
 
-        var tools = ErpTools.GetTools(erpService, salesContext);
+        var result = await tool.InvokeAsync(new AIFunctionArguments { ["customerCode"] = customerCode });
 
-        tools.Should().HaveCount(4);
-        tools.Should().NotContain(t => t.Name == "get_customer_debt");
-        tools.Should().Contain(t => t.Name == "get_stock");
-        tools.Should().Contain(t => t.Name == "create_purchase_request");
-    }
-
-    [Fact]
-    public void GetTools_WhenUserIsAccountant_ExcludesPurchaseRequest()
-    {
-        IErpDataService erpService = new InMemoryErpDataService();
-        var accountantContext = new UserContext("accountant_user");
-
-        var tools = ErpTools.GetTools(erpService, accountantContext);
-
-        tools.Should().HaveCount(4);
-        tools.Should().NotContain(t => t.Name == "create_purchase_request");
-        tools.Should().Contain(t => t.Name == "get_customer_debt");
-    }
-
-    [Fact]
-    public void GetTools_WhenUserIsAdmin_IncludesAll5Tools()
-    {
-        IErpDataService erpService = new InMemoryErpDataService();
-        var adminContext = new UserContext("admin_user");
-
-        var tools = ErpTools.GetTools(erpService, adminContext);
-
-        tools.Should().HaveCount(5);
+        // Model nhỏ đọc số thô 45000000 thành "45 tỷ": JSON gửi model không được chứa số thô.
+        var json = (System.Text.Json.JsonElement)result!;
+        json.GetProperty("debt").GetString().Should().Be(expected);
+        json.TryGetProperty("debtAmount", out _).Should().BeFalse();
+        json.GetProperty("customerCode").GetString().Should().Be(customerCode);
     }
 }

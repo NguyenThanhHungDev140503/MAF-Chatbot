@@ -179,7 +179,7 @@ public class CliCommandHandlerTests
     }
 
     [Fact]
-    public async Task TC30_UserCommand_RebuildsToolListForNewUser()
+    public async Task TC30_UserCommand_KeepsFullToolList_PermissionsEnforcedAtRuntime()
     {
         var chatClient = new RecordingToolChatClient();
         var userContext = new UserContext("accountant_user");
@@ -189,8 +189,8 @@ public class CliCommandHandlerTests
 
         await foreach (var _ in agentService.RunStreamingAsync("Công nợ KH-002?")) { }
 
-        // Đối chứng: accountant được đưa tool công nợ ở lượt 1.
-        chatClient.ToolNames[0].Should().Contain("get_customer_debt");
+        // Mọi vai trò đều thấy đủ tool: model không thể bỏ qua kết quả "không có quyền" bằng cách gọi nhầm tool khác.
+        chatClient.ToolNames[0].Should().Contain("get_customer_debt").And.Contain("create_purchase_request");
 
         int turn1CallCount = chatClient.ToolNames.Count;
         await handler.HandleInputAsync("/user sales_user", CancellationToken.None);
@@ -198,6 +198,6 @@ public class CliCommandHandlerTests
 
         var turn2Tools = chatClient.ToolNames.Skip(turn1CallCount).ToList();
         turn2Tools.Should().NotBeEmpty();
-        turn2Tools.Should().OnlyContain(t => !t.Contains("get_customer_debt") && t.Contains("create_purchase_request"));
+        turn2Tools.Should().OnlyContain(t => t.Contains("get_customer_debt") && t.Contains("create_purchase_request"));
     }
 }

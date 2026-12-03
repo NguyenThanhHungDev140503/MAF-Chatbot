@@ -396,7 +396,7 @@ public class ErpAgentServiceTests
         var fakeClient = new FakeApprovalFlowChatClient(new FunctionCallContent("call_deny", "get_customer_debt", new Dictionary<string, object?> { ["customerCode"] = "KH-001" }));
         var service = new ErpAgentService(fakeClient, new InMemoryErpDataService(), userContext, Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" }));
 
-        // Không dựng lại agent: tool vẫn có mặt, chỉ người dùng đổi.
+        // Danh sách tool giống nhau cho mọi vai trò: quyền chỉ bị chặn lúc chạy (RbacFunctionInvoker).
         userContext.SwitchUser("sales_user");
 
         var events = new List<AgentResponseEvent>();

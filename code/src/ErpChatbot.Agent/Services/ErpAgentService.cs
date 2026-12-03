@@ -42,7 +42,7 @@ public class ErpAgentService : IErpAgentService
 
     private AIAgent BuildAgent()
     {
-        var tools = ErpTools.GetTools(_erpDataService, _userContext);
+        var tools = ErpTools.GetTools(_erpDataService);
         var invoker = RbacFunctionInvoker.CreateInvoker(_userContext, _logger);
 
         var clientWithFunctions = new ChatClientBuilder(_baseChatClient)

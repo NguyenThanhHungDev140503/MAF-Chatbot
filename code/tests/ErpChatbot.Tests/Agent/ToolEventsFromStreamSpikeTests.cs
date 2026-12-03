@@ -132,7 +132,7 @@ public class ToolEventsFromStreamSpikeTests
     // Dựng giống hệt ErpAgentService.BuildAgent (không dùng callback event: null).
     private static AIAgent BuildAgentLikeService(IChatClient baseClient, IErpDataService erpService, IUserContext userContext)
     {
-        var tools = ErpTools.GetTools(erpService, userContext);
+        var tools = ErpTools.GetTools(erpService);
         var invoker = RbacFunctionInvoker.CreateInvoker(userContext, null);
 
         var clientWithFunctions = new ChatClientBuilder(baseClient)

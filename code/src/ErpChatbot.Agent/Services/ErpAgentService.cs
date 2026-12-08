@@ -14,69 +14,27 @@ namespace ErpChatbot.Agent.Services;
 
 public class ErpAgentService : IErpAgentService
 {
-    private readonly IChatClient _baseChatClient;
-    private readonly IErpDataService _erpDataService;
+    private readonly AgentPipeline _pipeline;
+    private readonly ToolCatalog _catalog;
     private readonly IUserContext _userContext;
     private readonly ErpOptions _options;
-    private readonly ILogger<ErpAgentService>? _logger;
     private readonly SessionStats _stats = new();
 
     private AIAgent _agent;
     private AgentSession? _session;
 
     public ErpAgentService(
-        IChatClient chatClient,
-        IErpDataService erpDataService,
+        AgentPipeline pipeline,
+        ToolCatalog catalog,
         IUserContext userContext,
-        IOptions<ErpOptions> erpOptions,
-        ILogger<ErpAgentService>? logger = null)
+        IOptions<ErpOptions> erpOptions)
     {
-        _baseChatClient = chatClient;
-        _erpDataService = erpDataService;
+        _pipeline = pipeline;
+        _catalog = catalog;
         _userContext = userContext;
         _options = erpOptions.Value;
-        _logger = logger;
 
-        _agent = BuildAgent();
-    }
-
-    private AIAgent BuildAgent()
-    {
-        var tools = ErpTools.GetTools(_erpDataService);
-        var invoker = RbacFunctionInvoker.CreateInvoker(_userContext, _logger);
-
-        var clientWithFunctions = new ChatClientBuilder(_baseChatClient)
-            .UseFunctionInvocation(configure: f =>
-            {
-                f.MaximumIterationsPerRequest = 5;          // Chặn vòng lặp vô hạn theo chuẩn Ex3
-                f.MaximumConsecutiveErrorsPerRequest = 2;   // Ngắt nếu lỗi 2 lần liên tiếp
-                f.IncludeDetailedErrors = false;            // Không lộ SQL/stack trace cho LLM
-                f.AllowConcurrentInvocation = false;        // Thực thi tuần tự
-                f.FunctionInvoker = invoker;
-            })
-            .Build();
-
-        return clientWithFunctions.AsAIAgent(
-            instructions: _options.Instructions,
-            name: _options.AssistantName,
-            tools: tools
-        );
-    }
-
-    public static bool EvaluateRequiresApproval(string toolName, IReadOnlyDictionary<string, object?>? arguments, int cumulativeTurnQty = 0, int threshold = ErpOptions.DefaultAutoApproveQuantityThreshold)
-    {
-        if (toolName.Equals("create_purchase_request", StringComparison.OrdinalIgnoreCase))
-        {
-            if (arguments != null && arguments.TryGetValue("quantity", out var qtyObj))
-            {
-                if (int.TryParse(qtyObj?.ToString(), out int qty))
-                {
-                    if (qty <= 0) return true; // Số lượng không hợp lệ không được auto-duyệt
-                    return (cumulativeTurnQty + qty) > threshold;
-                }
-            }
-        }
-        return true;
+        _agent = _pipeline.Build();
     }
 
     public async IAsyncEnumerable<AgentResponseEvent> RunStreamingAsync(
@@ -169,6 +127,7 @@ public class ErpAgentService : IErpAgentService
                 var argsDict = toolCall?.Arguments?.ToDictionary(k => k.Key, v => (object?)v.Value) 
                                ?? new Dictionary<string, object?>();
 
+                // shortcut: service vẫn đọc tham số "quantity" để cộng dồn số lượng đã duyệt trong lượt; tổng quát hóa khi có tool ghi thứ hai khác kiểu.
                 int requestedQty = 0;
                 if (argsDict.TryGetValue("quantity", out var qObj) && int.TryParse(qObj?.ToString(), out int qVal))
                 {
@@ -178,46 +137,37 @@ public class ErpAgentService : IErpAgentService
                 bool approved;
                 string? rejectReason = null;
 
-                // 1. Kiểm tra RBAC trước: nếu thiếu quyền, từ chối ngay lập tức, KHÔNG hỏi duyệt!
-                if (!_userContext.HasPermission(ErpPermissions.PurchaseRequestCreate))
+                // 1. Kiểm tra RBAC trước: thiếu quyền (hoặc tool chưa đăng ký quyền) thì từ chối ngay, KHÔNG hỏi duyệt!
+                var permission = _catalog.PermissionOf(toolName);
+                string argsSummary = SummarizeArgs(argsDict);
+                if (permission is null || !_userContext.HasPermission(permission))
                 {
                     approved = false;
-                    rejectReason = "Tài khoản hiện tại không có quyền tạo đề xuất mua hàng.";
+                    rejectReason = $"Tài khoản hiện tại không có quyền thực hiện '{toolName}'.";
                     yield return new AgentToolExecutionEvent(
-                        toolName, 
-                        $"productCode={argsDict.GetValueOrDefault("productCode")}, quantity={requestedQty}", 
-                        0, 
-                        false, 
-                        $"Từ chối: Tài khoản '{_userContext.CurrentUser.Username}' không có quyền '{ErpPermissions.PurchaseRequestCreate}'.");
-                }
-                // 2. Chặn đầu vào không hợp lệ (số lượng <= 0)
-                else if (requestedQty <= 0)
-                {
-                    approved = false;
-                    rejectReason = "Số lượng không hợp lệ (phải là số nguyên dương).";
-                    yield return new AgentToolExecutionEvent(
-                        toolName, 
-                        $"productCode={argsDict.GetValueOrDefault("productCode")}, quantity={requestedQty}", 
-                        0, 
-                        false, 
-                        "Từ chối: Số lượng đề xuất mua hàng phải là số nguyên dương (> 0).");
+                        toolName,
+                        argsSummary,
+                        0,
+                        false,
+                        $"Từ chối: Tài khoản '{_userContext.CurrentUser.Username}' không có quyền '{permission ?? "(chưa đăng ký)"}'.");
                 }
                 else
                 {
-                    bool requiresApproval = EvaluateRequiresApproval(toolName, argsDict, turnCumulativePrQuantity, _options.AutoApproveQuantityThreshold);
-                    if (!requiresApproval)
+                    // 2. Luật duyệt do chính tool khai báo. ToolCatalog chỉ bọc ApprovalRequiredAIFunction khi tool khai báo Approval,
+                    //    nên nhánh mặc định "Ask" bên dưới chỉ là phòng thủ thêm; test WriteTools_MustDeclareApproval giữ tool ghi không quên khai báo.
+                    var decision = _catalog.ApprovalOf(toolName)?.Invoke(
+                                       new ApprovalContext(toolName, argsDict, turnCumulativePrQuantity, _options.AutoApproveQuantityThreshold))
+                                   ?? new ApprovalDecision.Ask($"Yêu cầu phê duyệt thực thi '{toolName}'");
+
+                    if (decision is ApprovalDecision.Deny deny)
                     {
-                        // Tự động duyệt vì số lượng > 0 và tổng cộng dồn trong lượt <= 50
-                        approved = true;
-                        turnCumulativePrQuantity += requestedQty;
+                        approved = false;
+                        rejectReason = deny.Reason;
+                        yield return new AgentToolExecutionEvent(toolName, argsSummary, 0, false, "Từ chối: " + deny.Reason);
                     }
-                    else
+                    else if (decision is ApprovalDecision.Ask ask)
                     {
-                        // Cần người dùng phê duyệt
-                        var approvalEvent = new AgentApprovalRequiredEvent(
-                            toolName, 
-                            argsDict, 
-                            $"Yêu cầu phê duyệt thực thi '{toolName}' (Số lượng: {requestedQty}, cộng dồn lượt: {turnCumulativePrQuantity + requestedQty})");
+                        var approvalEvent = new AgentApprovalRequiredEvent(toolName, argsDict, ask.Message);
                         yield return approvalEvent;
 
                         // Mặc định từ chối an toàn nếu approvalHandler == null
@@ -231,6 +181,12 @@ public class ErpAgentService : IErpAgentService
                             // Nói rõ ai từ chối để model 3B không bịa "trưởng phòng không duyệt".
                             rejectReason = "Người dùng đã tự từ chối thao tác này. Không phải do trưởng phòng hay người khác.";
                         }
+                    }
+                    else
+                    {
+                        // Auto: luật của tool cho phép tự duyệt.
+                        approved = true;
+                        turnCumulativePrQuantity += requestedQty;
                     }
                 }
 
@@ -255,7 +211,7 @@ public class ErpAgentService : IErpAgentService
 
     public async Task ResetSessionAsync()
     {
-        _agent = BuildAgent();
+        _agent = _pipeline.Build();
         _session = await _agent.CreateSessionAsync();
     }
 

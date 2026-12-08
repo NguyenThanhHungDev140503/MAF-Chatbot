@@ -1,3 +1,4 @@
+using ErpChatbot.Tests.Agent.TestSupport;
 using ErpChatbot.Agent.Tools;
 using ErpChatbot.Core.Interfaces;
 using ErpChatbot.Infrastructure.Services;
@@ -13,7 +14,7 @@ public class ErpToolsTests
     public void GetTools_ReturnsAll5Tools_ForEveryRole_PermissionsAreEnforcedAtRuntime()
     {
         IErpDataService erpService = new InMemoryErpDataService();
-        var tools = ErpTools.GetTools(erpService);
+        var tools = TestToolCatalog.Default(erpService).Tools;
 
         tools.Should().HaveCount(5);
 
@@ -33,7 +34,7 @@ public class ErpToolsTests
     [InlineData("KH-003", "0 VND")]
     public async Task GetCustomerDebt_ReturnsOnlyFormattedAmountToModel(string customerCode, string expected)
     {
-        var tool = (AIFunction)ErpTools.GetTools(new InMemoryErpDataService()).First(t => t.Name == "get_customer_debt");
+        var tool = (AIFunction)TestToolCatalog.Default(new InMemoryErpDataService()).Tools.First(t => t.Name == "get_customer_debt");
 
         var result = await tool.InvokeAsync(new AIFunctionArguments { ["customerCode"] = customerCode });
 

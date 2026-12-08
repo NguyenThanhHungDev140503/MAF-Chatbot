@@ -8,6 +8,8 @@ public class LlmOptions
     public string Model { get; set; } = "llama3.2";
     public float Temperature { get; set; } = 0.2f;
     public int MaxOutputTokens { get; set; } = 500;
+    // 0 = tắt thử lại; model mạnh hơn thì 1-2.
+    public int StructuredOutputRetries { get; set; } = 0;
     public OllamaOptions Ollama { get; set; } = new();
 }
 

@@ -1,3 +1,4 @@
+using ErpChatbot.Tests.Agent.TestSupport;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using ErpChatbot.Agent.Security;
@@ -48,7 +49,7 @@ public class ErpAgentServiceTests
         var userContext = new UserContext("sales_user");
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP", Instructions = "Hướng dẫn" });
 
-        var service = new ErpAgentService(fakeClient, erpService, userContext, erpOptions);
+        var service = TestAgentFactory.Create(fakeClient, erpService, userContext, erpOptions);
 
         var events = new List<AgentResponseEvent>();
         await foreach (var evt in service.RunStreamingAsync("Chào bạn"))
@@ -72,7 +73,7 @@ public class ErpAgentServiceTests
         var userContext = new UserContext("sales_user");
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP", Instructions = "Hướng dẫn" });
 
-        var service = new ErpAgentService(fakeClient, erpService, userContext, erpOptions);
+        var service = TestAgentFactory.Create(fakeClient, erpService, userContext, erpOptions);
 
         await foreach (var _ in service.RunStreamingAsync("Lượt 1")) { }
         service.GetStats().TurnCount.Should().Be(1);
@@ -89,7 +90,7 @@ public class ErpAgentServiceTests
         var userContext = new UserContext("sales_user");
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" });
 
-        var service = new ErpAgentService(fakeClient, erpService, userContext, erpOptions);
+        var service = TestAgentFactory.Create(fakeClient, erpService, userContext, erpOptions);
 
         var events = new List<AgentResponseEvent>();
         await foreach (var evt in service.RunStreamingAsync("Tồn kho SP-001?"))
@@ -116,7 +117,7 @@ public class ErpAgentServiceTests
         var userContext = new UserContext("sales_user");
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" });
 
-        var service = new ErpAgentService(fakeClient, erpService, userContext, erpOptions);
+        var service = TestAgentFactory.Create(fakeClient, erpService, userContext, erpOptions);
 
         var act = async () =>
         {
@@ -219,11 +220,11 @@ public class ErpAgentServiceTests
         var userContext = new UserContext("sales_user");
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP", AutoApproveQuantityThreshold = 50 });
 
-        var service = new ErpAgentService(fakeClient, erpService, userContext, erpOptions);
+        var service = TestAgentFactory.Create(fakeClient, erpService, userContext, erpOptions);
 
         bool handlerCalled = false;
         var events = new List<AgentResponseEvent>();
-        await foreach (var evt in service.RunStreamingAsync("Tạo đề xuất mua 20 cái", req =>
+        await foreach (var evt in service.RunStreamingAsync("Tạo đề xuất mua 20 cái SP-003", req =>
         {
             handlerCalled = true;
             return Task.FromResult(true);
@@ -249,10 +250,10 @@ public class ErpAgentServiceTests
         var fakeClient = new FakeApprovalFlowChatClient(CreatePurchaseCall("call_flow_default", 20));
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" });
 
-        var service = new ErpAgentService(fakeClient, erpService, new UserContext("sales_user"), erpOptions);
+        var service = TestAgentFactory.Create(fakeClient, erpService, new UserContext("sales_user"), erpOptions);
 
         int handlerCallCount = 0;
-        await foreach (var _ in service.RunStreamingAsync("Tạo đề xuất mua 20 cái", req =>
+        await foreach (var _ in service.RunStreamingAsync("Tạo đề xuất mua 20 cái SP-003", req =>
         {
             handlerCallCount++;
             return Task.FromResult(false);
@@ -268,10 +269,10 @@ public class ErpAgentServiceTests
         // Model 3B hay bịa lý do ("trưởng phòng không duyệt"); phải nói rõ do người dùng từ chối.
         var erpService = new CountingErpDataService(new InMemoryErpDataService());
         var fakeClient = new FakeApprovalFlowChatClient(CreatePurchaseCall("call_reject_reason", 5));
-        var service = new ErpAgentService(fakeClient, erpService, new UserContext("sales_user"),
+        var service = TestAgentFactory.Create(fakeClient, erpService, new UserContext("sales_user"),
             Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" }));
 
-        await foreach (var _ in service.RunStreamingAsync("Tạo đề xuất mua 5 cái", req => Task.FromResult(false))) { }
+        await foreach (var _ in service.RunStreamingAsync("Tạo đề xuất mua 5 cái SP-003", req => Task.FromResult(false))) { }
 
         var seen = string.Join(" | ", fakeClient.SecondCallMessages.SelectMany(m => m.Contents).Select(c => c switch
         {
@@ -290,10 +291,10 @@ public class ErpAgentServiceTests
         var userContext = new UserContext("sales_user");
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" });
 
-        var service = new ErpAgentService(fakeClient, erpService, userContext, erpOptions);
+        var service = TestAgentFactory.Create(fakeClient, erpService, userContext, erpOptions);
 
         int handlerCallCount = 0;
-        await foreach (var _ in service.RunStreamingAsync("Tạo đề xuất mua 100 cái", req =>
+        await foreach (var _ in service.RunStreamingAsync("Tạo đề xuất mua 100 cái SP-003", req =>
         {
             handlerCallCount++;
             return Task.FromResult(false);
@@ -311,10 +312,10 @@ public class ErpAgentServiceTests
         var userContext = new UserContext("sales_user");
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP", AutoApproveQuantityThreshold = 50 });
 
-        var service = new ErpAgentService(fakeClient, erpService, userContext, erpOptions);
+        var service = TestAgentFactory.Create(fakeClient, erpService, userContext, erpOptions);
 
         var askedEvents = new List<AgentApprovalRequiredEvent>();
-        await foreach (var _ in service.RunStreamingAsync("Tạo 2 đề xuất mua", req =>
+        await foreach (var _ in service.RunStreamingAsync("Tạo 2 đề xuất mua SP-003", req =>
         {
             askedEvents.Add(req);
             return Task.FromResult(true);
@@ -333,10 +334,10 @@ public class ErpAgentServiceTests
         var userContext = new UserContext("sales_user");
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP", AutoApproveQuantityThreshold = 50 });
 
-        var service = new ErpAgentService(fakeClient, erpService, userContext, erpOptions);
+        var service = TestAgentFactory.Create(fakeClient, erpService, userContext, erpOptions);
 
         var events = new List<AgentResponseEvent>();
-        await foreach (var evt in service.RunStreamingAsync("Tạo đề xuất mua 20 cái"))
+        await foreach (var evt in service.RunStreamingAsync("Tạo đề xuất mua 20 cái SP-003"))
         {
             events.Add(evt);
         }
@@ -357,7 +358,7 @@ public class ErpAgentServiceTests
     {
         var erpService = new CountingErpDataService(new InMemoryErpDataService()) { ThrowOnGetStock = true };
         var fakeClient = new FakeApprovalFlowChatClient(new FunctionCallContent("call_s1", "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-001" }));
-        var service = new ErpAgentService(fakeClient, erpService, new UserContext("sales_user"), Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" }));
+        var service = TestAgentFactory.Create(fakeClient, erpService, new UserContext("sales_user"), Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" }));
 
         var events = new List<AgentResponseEvent>();
         await foreach (var evt in service.RunStreamingAsync("Tồn kho SP-001?"))
@@ -377,10 +378,10 @@ public class ErpAgentServiceTests
     {
         var erpService = new CountingErpDataService(new InMemoryErpDataService());
         var fakeClient = new FakeApprovalFlowChatClient(CreatePurchaseCall("call_rej", 100));
-        var service = new ErpAgentService(fakeClient, erpService, new UserContext("sales_user"), Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" }));
+        var service = TestAgentFactory.Create(fakeClient, erpService, new UserContext("sales_user"), Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" }));
 
         var events = new List<AgentResponseEvent>();
-        await foreach (var evt in service.RunStreamingAsync("Tạo đề xuất mua 100 cái", req => Task.FromResult(false)))
+        await foreach (var evt in service.RunStreamingAsync("Tạo đề xuất mua 100 cái SP-003", req => Task.FromResult(false)))
         {
             events.Add(evt);
         }
@@ -394,7 +395,7 @@ public class ErpAgentServiceTests
     {
         var userContext = new UserContext("accountant_user");
         var fakeClient = new FakeApprovalFlowChatClient(new FunctionCallContent("call_deny", "get_customer_debt", new Dictionary<string, object?> { ["customerCode"] = "KH-001" }));
-        var service = new ErpAgentService(fakeClient, new InMemoryErpDataService(), userContext, Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" }));
+        var service = TestAgentFactory.Create(fakeClient, new InMemoryErpDataService(), userContext, Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" }));
 
         // Danh sách tool giống nhau cho mọi vai trò: quyền chỉ bị chặn lúc chạy (RbacFunctionInvoker).
         userContext.SwitchUser("sales_user");
@@ -418,7 +419,7 @@ public class ErpAgentServiceTests
         var fakeClient = new FakeApprovalFlowChatClient(
             new FunctionCallContent("call_m1", "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-001" }),
             new FunctionCallContent("call_m2", "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-002" }));
-        var service = new ErpAgentService(fakeClient, new InMemoryErpDataService(), new UserContext("sales_user"), Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" }));
+        var service = TestAgentFactory.Create(fakeClient, new InMemoryErpDataService(), new UserContext("sales_user"), Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" }));
 
         var events = new List<AgentResponseEvent>();
         await foreach (var evt in service.RunStreamingAsync("Tồn kho SP-001 và SP-002?"))
@@ -439,7 +440,7 @@ public class ErpAgentServiceTests
     });
 
     private static ErpAgentService CreateService(IChatClient client, IErpDataService erp, UserContext user, int? threshold = null)
-        => new(client, erp, user, Options.Create(threshold is int t
+        => TestAgentFactory.Create(client, erp, user, Options.Create(threshold is int t
             ? new ErpOptions { AssistantName = "Trợ lý ERP", AutoApproveQuantityThreshold = t }
             : new ErpOptions { AssistantName = "Trợ lý ERP" }));
 
@@ -562,7 +563,7 @@ public class ErpAgentServiceTests
         userContext.SwitchUser("accountant_user");
 
         int handlerCalls = 0;
-        var events = await RunAsync(service, "Tạo đề xuất mua", _ => { handlerCalls++; return Task.FromResult(true); });
+        var events = await RunAsync(service, "Tạo đề xuất mua SP-003", _ => { handlerCalls++; return Task.FromResult(true); });
 
         handlerCalls.Should().Be(0);
         events.Should().NotContain(e => e is AgentApprovalRequiredEvent);
@@ -588,7 +589,7 @@ public class ErpAgentServiceTests
         var service = CreateService(client, erp, new UserContext("sales_user"));
 
         int handlerCalls = 0;
-        var events = await RunAsync(service, "Tạo đề xuất mua", _ => { handlerCalls++; return Task.FromResult(true); });
+        var events = await RunAsync(service, "Tạo đề xuất mua SP-003", _ => { handlerCalls++; return Task.FromResult(true); });
 
         handlerCalls.Should().Be(0);
         events.Should().NotContain(e => e is AgentApprovalRequiredEvent);
@@ -605,7 +606,7 @@ public class ErpAgentServiceTests
         var erp = new CountingErpDataService(new InMemoryErpDataService());
         var service = CreateService(new FakeApprovalFlowChatClient(CreatePurchaseCall("call_null", 80)), erp, new UserContext("sales_user"));
 
-        var events = await RunAsync(service, "Tạo đề xuất 80 cái", handler: null);
+        var events = await RunAsync(service, "Tạo đề xuất 80 cái SP-003", handler: null);
 
         events.Should().Contain(e => e is AgentApprovalRequiredEvent);
         erp.CreateCalls.Should().Be(0);
@@ -623,7 +624,7 @@ public class ErpAgentServiceTests
         var service = CreateService(new FakeApprovalFlowChatClient(CreatePurchaseCall("call_thr", qty)), erp, new UserContext("sales_user"), threshold: 10);
 
         int handlerCalls = 0;
-        await RunAsync(service, "Tạo đề xuất mua", _ => { handlerCalls++; return Task.FromResult(false); });
+        await RunAsync(service, "Tạo đề xuất mua SP-003", _ => { handlerCalls++; return Task.FromResult(false); });
 
         handlerCalls.Should().Be(expectAsked ? 1 : 0);
         if (expectAsked) erp.Created.Should().BeEmpty();
@@ -643,7 +644,7 @@ public class ErpAgentServiceTests
         var service = CreateService(client, erp, new UserContext("sales_user"), threshold: 50);
 
         var asked = new List<AgentApprovalRequiredEvent>();
-        var events = await RunAsync(service, "Mua 2 lần", req => { asked.Add(req); return Task.FromResult(true); });
+        var events = await RunAsync(service, "Mua 2 lần SP-003", req => { asked.Add(req); return Task.FromResult(true); });
 
         client.ModelCalls.Should().BeGreaterThanOrEqualTo(2);
         asked.Should().ContainSingle();
@@ -662,7 +663,7 @@ public class ErpAgentServiceTests
         var service = CreateService(client, erp, new UserContext("sales_user"), threshold: 50);
 
         var askedQty = new List<string>();
-        await RunAsync(service, "Mua 60 rồi 30", req =>
+        await RunAsync(service, "Mua 60 rồi 30 SP-003", req =>
         {
             var qty = req.Arguments["quantity"]!.ToString()!;
             askedQty.Add(qty);

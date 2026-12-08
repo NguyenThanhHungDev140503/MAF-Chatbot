@@ -1,3 +1,7 @@
 bin/
 obj/
 appsettings.Local.json
+logs/
+.planning/*
+.idea
+graphify-out/*

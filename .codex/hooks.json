@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/home/nguyen-thanh-hung/Documents/MAF-Chatbot/.codex/hooks/block-secrets.sh'"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'/home/nguyen-thanh-hung/Documents/MAF-Chatbot/.codex/hooks/format-cs.sh'"
+          }
+        ]
+      }
+    ]
+  }
+}

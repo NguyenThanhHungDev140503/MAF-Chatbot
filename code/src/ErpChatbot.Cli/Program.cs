@@ -1,6 +1,8 @@
 using System.Text;
+using ErpChatbot.Agent.Pipeline;
 using ErpChatbot.Agent.Security;
 using ErpChatbot.Agent.Services;
+using ErpChatbot.Agent.Tools;
 using ErpChatbot.Cli;
 using ErpChatbot.Core.Interfaces;
 using ErpChatbot.Core.Models;
@@ -12,6 +14,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using OpenTelemetry;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
 
 Console.OutputEncoding = Encoding.UTF8;
 Console.InputEncoding = Encoding.UTF8;
@@ -45,11 +50,39 @@ builder.Services.PostConfigure<LlmOptions>(opts =>
 // COMPOSITION ROOT
 builder.Services.AddSingleton<IUserContext>(new UserContext(envUser));
 builder.Services.AddSingleton<IErpDataService, InMemoryErpDataService>();
+
+// Mỗi tool là một thứ cắm; thêm tool mới = 1 class IErpTool + 1 dòng ở đây.
+builder.Services.AddSingleton<IErpTool, GetStockTool>();
+builder.Services.AddSingleton<IErpTool, ListLowStockTool>();
+builder.Services.AddSingleton<IErpTool, GetOrderStatusTool>();
+builder.Services.AddSingleton<IErpTool, GetCustomerDebtTool>();
+builder.Services.AddSingleton<IErpTool, CreatePurchaseRequestTool>();
+builder.Services.AddSingleton<ToolCatalog>();
 builder.Services.AddSingleton<IChatClientFactory, ChatClientFactory>();
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IChatClientFactory>().CreateClient());
 
+// Middleware cấp agent: mỗi bước là một IAgentStep, Order nhỏ = lớp ngoài.
+builder.Services.Configure<AuditOptions>(builder.Configuration.GetSection(AuditOptions.SectionName));
+builder.Services.AddSingleton<IAuditSink, FileAuditSink>();
+builder.Services.AddSingleton<IAgentStep, AuditStep>();
+builder.Services.AddSingleton<IAgentStep, TelemetryStep>();
+builder.Services.AddScoped<AgentPipeline>();
+
+builder.Services.AddScoped<StructuredOutputGuard>();
+builder.Services.AddScoped<IErpReportService, ErpReportService>();
 builder.Services.AddScoped<IErpAgentService, ErpAgentService>();
 builder.Services.AddScoped<CliCommandHandler>();
+
+// OpenTelemetry SDK ở composition root: Agent chỉ phát span qua ActivitySource, việc thu và xuất nằm ở đây.
+// Exporter console mặc định TẮT vì nó in thẳng vào cửa sổ chat; bật bằng OTEL_CONSOLE=1.
+var otlpOn = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OTEL_EXPORTER_OTLP_ENDPOINT"));
+var consoleOn = Environment.GetEnvironmentVariable("OTEL_CONSOLE") == "1";
+var tracing = Sdk.CreateTracerProviderBuilder().AddSource(ErpTelemetry.SourceName);
+var metrics = Sdk.CreateMeterProviderBuilder().AddMeter(ErpTelemetry.SourceName);
+if (otlpOn) { tracing.AddOtlpExporter(); metrics.AddOtlpExporter(); }
+if (consoleOn) { tracing.AddConsoleExporter(); metrics.AddConsoleExporter(); }
+using var tracerProvider = tracing.Build();
+using var meterProvider = metrics.Build();
 
 using var host = builder.Build();
 

@@ -1,3 +1,4 @@
+using ErpChatbot.Tests.Agent.TestSupport;
 using System.Runtime.CompilerServices;
 using ErpChatbot.Agent.Security;
 using ErpChatbot.Agent.Tools;
@@ -26,61 +27,6 @@ public class ToolEventsFromStreamSpikeTests
     private sealed record Observed(int Update, AIContent Content);
 
     private sealed record RunResult(List<Observed> Items, Exception? Thrown, int ModelCalls);
-
-    // Mỗi lần GetStreamingResponseAsync lấy một "lượt" kịch bản; mỗi content là một update riêng,
-    // trừ khi OneUpdatePerTurn = true thì mọi content của lượt nằm trong MỘT update.
-    private sealed class ScriptedChatClient : IChatClient
-    {
-        private readonly Queue<AIContent[]> _turns;
-
-        public ScriptedChatClient(params AIContent[][] turns)
-        {
-            _turns = new Queue<AIContent[]>(turns);
-        }
-
-        public bool OneUpdatePerTurn { get; init; }
-        public int ModelCalls { get; private set; }
-
-        public ChatClientMetadata Metadata => new("ScriptedChatClient");
-        public void Dispose() { }
-        public object? GetService(Type serviceType, object? serviceKey = null) => null;
-
-        public Task<ChatResponse> GetResponseAsync(IEnumerable<ChatMessage> chatMessages, ChatOptions? options = null, CancellationToken cancellationToken = default)
-            => throw new NotImplementedException();
-
-        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
-            IEnumerable<ChatMessage> chatMessages,
-            ChatOptions? options = null,
-            [EnumeratorCancellation] CancellationToken cancellationToken = default)
-        {
-            ModelCalls++;
-            AIContent[] turn = _turns.Count > 0 ? _turns.Dequeue() : [new TextContent("(hết kịch bản)")];
-
-            if (OneUpdatePerTurn)
-            {
-                var one = new ChatResponseUpdate(ChatRole.Assistant, "");
-                foreach (var c in turn)
-                {
-                    one.Contents.Add(c);
-                }
-                yield return one;
-                yield break;
-            }
-
-            foreach (var content in turn)
-            {
-                if (content is TextContent text)
-                {
-                    yield return new ChatResponseUpdate(ChatRole.Assistant, text.Text);
-                    continue;
-                }
-
-                var update = new ChatResponseUpdate(ChatRole.Assistant, "");
-                update.Contents.Add(content);
-                yield return update;
-            }
-        }
-    }
 
     // Decorator: get_stock ném exception chứa SQL (mô phỏng lỗi ERP thật), các hàm khác đi qua InMemory.
     private sealed class ThrowingErpDataService : IErpDataService
@@ -132,8 +78,9 @@ public class ToolEventsFromStreamSpikeTests
     // Dựng giống hệt ErpAgentService.BuildAgent (không dùng callback event: null).
     private static AIAgent BuildAgentLikeService(IChatClient baseClient, IErpDataService erpService, IUserContext userContext)
     {
-        var tools = ErpTools.GetTools(erpService);
-        var invoker = RbacFunctionInvoker.CreateInvoker(userContext, null);
+        var catalog = TestToolCatalog.Default(erpService);
+        var tools = catalog.Tools;
+        var invoker = RbacFunctionInvoker.CreateInvoker(userContext, catalog, null);
 
         var clientWithFunctions = new ChatClientBuilder(baseClient)
             .UseFunctionInvocation(configure: f =>
@@ -226,7 +173,7 @@ public class ToolEventsFromStreamSpikeTests
     }
 
     [Fact]
-    public async Task Case2_ToolThrows_ResultCarriesExceptionAndRawMessage()
+    public async Task Case2_ToolThrows_ResultCarriesSanitizedException()
     {
         var client = new ScriptedChatClient(
             [new FunctionCallContent("c2", "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-001" })],
@@ -240,7 +187,8 @@ public class ToolEventsFromStreamSpikeTests
         result.CallId.Should().Be("c2");
         result.Exception.Should().NotBeNull();
         result.Exception.Should().BeOfType<InvalidOperationException>();
-        result.Exception!.Message.Should().Contain("SELECT");
+        // Invoker ném lại lỗi đã làm sạch: chi tiết gốc (SQL) không còn nằm trong exception, chỉ nằm trong log.
+        result.Exception!.Message.Should().Be(RbacFunctionInvoker.ToolFailedMessage).And.NotContain("SELECT");
         result.Result.Should().BeOfType<string>();
         result.Result!.ToString().Should().NotContain("SELECT");
     }
@@ -275,7 +223,7 @@ public class ToolEventsFromStreamSpikeTests
             [new TextContent("Đã xử lý")]);
         var agent = BuildAgentLikeService(client, new InMemoryErpDataService(), new UserContext("sales_user"));
 
-        var run = await RunAsync(agent, client, "Tạo đề xuất mua 20 cái");
+        var run = await RunAsync(agent, client, "Tạo đề xuất mua 20 cái SP-003");
 
         run.Thrown.Should().BeNull();
         var approval = run.Items.Select(i => i.Content).OfType<ToolApprovalRequestContent>().Should().ContainSingle().Subject;
@@ -294,7 +242,7 @@ public class ToolEventsFromStreamSpikeTests
         var agent = BuildAgentLikeService(client, erp, new UserContext("sales_user"));
         var session = await agent.CreateSessionAsync();
 
-        var first = await CollectAsync(agent.RunStreamingAsync("Tạo đề xuất mua 20 cái", session, options: null, cancellationToken: CancellationToken.None), client, "CASE5 luot 1");
+        var first = await CollectAsync(agent.RunStreamingAsync("Tạo đề xuất mua 20 cái SP-003", session, options: null, cancellationToken: CancellationToken.None), client, "CASE5 luot 1");
         var req = first.Items.Select(i => i.Content).OfType<ToolApprovalRequestContent>().Should().ContainSingle().Subject;
 
         var second = await CollectAsync(agent.RunStreamingAsync(new ChatMessage(ChatRole.User, [req.CreateResponse(true)]), session, options: null, cancellationToken: CancellationToken.None), client, "CASE5 luot 2 (duyet)");
@@ -314,7 +262,7 @@ public class ToolEventsFromStreamSpikeTests
         var agent = BuildAgentLikeService(client, erp, new UserContext("sales_user"));
         var session = await agent.CreateSessionAsync();
 
-        var first = await CollectAsync(agent.RunStreamingAsync("Tạo đề xuất mua 20 cái", session, options: null, cancellationToken: CancellationToken.None), client, "CASE6 luot 1");
+        var first = await CollectAsync(agent.RunStreamingAsync("Tạo đề xuất mua 20 cái SP-003", session, options: null, cancellationToken: CancellationToken.None), client, "CASE6 luot 1");
         var req = first.Items.Select(i => i.Content).OfType<ToolApprovalRequestContent>().Should().ContainSingle().Subject;
 
         var second = await CollectAsync(agent.RunStreamingAsync(new ChatMessage(ChatRole.User, [req.CreateResponse(false)]), session, options: null, cancellationToken: CancellationToken.None), client, "CASE6 luot 2 (tu choi)");

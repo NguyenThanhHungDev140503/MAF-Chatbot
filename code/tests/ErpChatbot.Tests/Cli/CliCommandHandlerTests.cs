@@ -1,3 +1,4 @@
+using ErpChatbot.Tests.Agent.TestSupport;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using ErpChatbot.Agent.Services;
@@ -159,7 +160,7 @@ public class CliCommandHandlerTests
         var chatClient = new RecordingToolChatClient();
         var userContext = new UserContext("accountant_user");
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP", Instructions = "Hướng dẫn" });
-        var agentService = new ErpAgentService(chatClient, new InMemoryErpDataService(), userContext, erpOptions);
+        var agentService = TestAgentFactory.Create(chatClient, new InMemoryErpDataService(), userContext, erpOptions);
         var handler = new CliCommandHandler(agentService, userContext, _llmOptions, _erpOptions);
 
         await foreach (var _ in agentService.RunStreamingAsync("Công nợ KH-002?")) { }
@@ -184,7 +185,7 @@ public class CliCommandHandlerTests
         var chatClient = new RecordingToolChatClient();
         var userContext = new UserContext("accountant_user");
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP", Instructions = "Hướng dẫn" });
-        var agentService = new ErpAgentService(chatClient, new InMemoryErpDataService(), userContext, erpOptions);
+        var agentService = TestAgentFactory.Create(chatClient, new InMemoryErpDataService(), userContext, erpOptions);
         var handler = new CliCommandHandler(agentService, userContext, _llmOptions, _erpOptions);
 
         await foreach (var _ in agentService.RunStreamingAsync("Công nợ KH-002?")) { }

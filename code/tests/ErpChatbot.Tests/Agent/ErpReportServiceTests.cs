@@ -17,7 +17,7 @@ public class ErpReportServiceTests
     private static ErpReportService CreateService(ScriptedChatClient client, IUserContext user)
     {
         var erp = new InMemoryErpDataService();
-        var pipeline = new AgentPipeline(client, TestToolCatalog.Default(erp), user, [], Options.Create(new ErpOptions()));
+        var pipeline = TestToolGuards.Pipeline(client, TestToolCatalog.Default(erp), user, [], Options.Create(new ErpOptions()));
         var guard = new StructuredOutputGuard(Options.Create(new LlmOptions { StructuredOutputRetries = 0 }));
         return new ErpReportService(pipeline, guard, erp, user);
     }

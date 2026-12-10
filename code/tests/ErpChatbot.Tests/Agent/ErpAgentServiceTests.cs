@@ -347,7 +347,7 @@ public class ErpAgentServiceTests
         var prEvents = events.OfType<AgentToolExecutionEvent>().Where(e => e.ToolName == "create_purchase_request").ToList();
         prEvents.Should().ContainSingle();
         prEvents[0].Success.Should().BeFalse();
-        prEvents[0].Error.Should().Be(RbacFunctionInvoker.ToolFailedMessage);
+        prEvents[0].Error.Should().Be(ErrorSanitizerGuard.ToolFailedMessage);
         events.OfType<AgentToolExecutionEvent>().Should().NotContain(e => e.Success && e.ToolName == "create_purchase_request");
         events.OfType<AgentToolExecutionEvent>().Should().NotContain(e => (e.Error ?? "").Contains("SELECT"));
         events.Should().Contain(e => e is AgentTurnCompletedEvent);
@@ -369,7 +369,7 @@ public class ErpAgentServiceTests
         var toolEvents = events.OfType<AgentToolExecutionEvent>().ToList();
         toolEvents.Should().ContainSingle();
         toolEvents[0].Success.Should().BeFalse();
-        toolEvents[0].Error.Should().Be(RbacFunctionInvoker.ToolFailedMessage);
+        toolEvents[0].Error.Should().Be(ErrorSanitizerGuard.ToolFailedMessage);
         toolEvents.Should().NotContain(e => (e.Error ?? "").Contains("SELECT") || e.ArgumentsSummary.Contains("SELECT"));
     }
 
@@ -397,7 +397,7 @@ public class ErpAgentServiceTests
         var fakeClient = new FakeApprovalFlowChatClient(new FunctionCallContent("call_deny", "get_customer_debt", new Dictionary<string, object?> { ["customerCode"] = "KH-001" }));
         var service = TestAgentFactory.Create(fakeClient, new InMemoryErpDataService(), userContext, Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" }));
 
-        // Danh sách tool giống nhau cho mọi vai trò: quyền chỉ bị chặn lúc chạy (RbacFunctionInvoker).
+        // Danh sách tool giống nhau cho mọi vai trò: quyền chỉ bị chặn lúc chạy (chuỗi IToolGuard).
         userContext.SwitchUser("sales_user");
 
         var events = new List<AgentResponseEvent>();
@@ -548,7 +548,7 @@ public class ErpAgentServiceTests
         // Số đo thực tế: 3 lần gọi tool (2 lỗi liên tiếp được chịu, lần 3 làm framework ném).
         erp.GetStockCalls.Should().Be(3);
         var toolEvents = events.OfType<AgentToolExecutionEvent>().ToList();
-        toolEvents.Should().OnlyContain(e => e.Error == RbacFunctionInvoker.ToolFailedMessage && !e.Error.Contains("SELECT"));
+        toolEvents.Should().OnlyContain(e => e.Error == ErrorSanitizerGuard.ToolFailedMessage && !e.Error.Contains("SELECT"));
     }
 
     [Theory]

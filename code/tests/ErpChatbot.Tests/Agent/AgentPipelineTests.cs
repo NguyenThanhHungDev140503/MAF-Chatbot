@@ -49,7 +49,7 @@ public class AgentPipelineTests
         var log = new List<string>();
         var client = new ScriptedChatClient([new TextContent("ok")]);
         // Đăng ký ngược: B (200) trước, A (100) sau.
-        var pipeline = new AgentPipeline(
+        var pipeline = TestToolGuards.Pipeline(
             client,
             TestToolCatalog.Default(new ErpChatbot.Infrastructure.Services.InMemoryErpDataService()),
             new UserContext("sales_user"),
@@ -69,7 +69,7 @@ public class AgentPipelineTests
             .Select(i => (AIContent[])[new FunctionCallContent($"c{i}", "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-001" })])
             .ToArray();
         var client = new ScriptedChatClient(turns);
-        var pipeline = new AgentPipeline(
+        var pipeline = TestToolGuards.Pipeline(
             client,
             new ErpChatbot.Agent.Tools.ToolCatalog([new FakeStockTool(() => calls++)]),
             new UserContext("sales_user"),
@@ -90,7 +90,7 @@ public class AgentPipelineTests
         var client = new ScriptedChatClient(
             [new FunctionCallContent("c1", "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-001" })],
             [new TextContent("không có quyền")]);
-        var pipeline = new AgentPipeline(
+        var pipeline = TestToolGuards.Pipeline(
             client,
             new ErpChatbot.Agent.Tools.ToolCatalog([new FakeStockTool(() => calls++)]),
             new DenyAllUserContext(),

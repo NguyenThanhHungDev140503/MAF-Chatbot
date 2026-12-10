@@ -42,15 +42,15 @@ public class ToolCatalogTests
     }
 
     [Fact]
-    public void PermissionOf_UnknownName_ReturnsNull()
+    public void Find_UnknownName_ReturnsNull()
     {
-        TestToolCatalog.Default(new InMemoryErpDataService()).PermissionOf("khong_ton_tai").Should().BeNull();
+        TestToolCatalog.Default(new InMemoryErpDataService()).Find("khong_ton_tai").Should().BeNull();
     }
 
     [Fact]
-    public void PermissionOf_IsCaseInsensitive()
+    public void Find_IsCaseInsensitive()
     {
-        TestToolCatalog.Default(new InMemoryErpDataService()).PermissionOf("GET_STOCK").Should().Be(ErpPermissions.InventoryRead);
+        TestToolCatalog.Default(new InMemoryErpDataService()).Find("GET_STOCK")!.Permission.Should().Be(ErpPermissions.InventoryRead);
     }
 
     [Fact]

@@ -39,7 +39,7 @@ public class ReportLiveTests(ITestOutputHelper output)
         using var client = new ChatClientFactory(Options.Create(llm)).CreateClient();
         var erp = new InMemoryErpDataService();
         var user = new UserContext("sales_user");
-        var pipeline = new AgentPipeline(client, TestToolCatalog.Default(erp), user, [], Options.Create(erpOptions));
+        var pipeline = TestToolGuards.Pipeline(client, TestToolCatalog.Default(erp), user, [], Options.Create(erpOptions));
         var service = new ErpReportService(pipeline, new StructuredOutputGuard(Options.Create(llm)), erp, user);
 
         output.WriteLine($"Model={llm.Model}, Temperature={llm.Temperature}, runs mỗi chế độ={runs}");

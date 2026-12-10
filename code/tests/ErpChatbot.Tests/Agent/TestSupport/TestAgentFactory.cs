@@ -12,7 +12,7 @@ public static class TestAgentFactory
     public static ErpAgentService Create(IChatClient chat, IErpDataService erp, IUserContext user, IOptions<ErpOptions> opts)
     {
         var catalog = TestToolCatalog.Default(erp);
-        var pipeline = new AgentPipeline(chat, catalog, user, [], opts);
+        var pipeline = TestToolGuards.Pipeline(chat, catalog, user, [], opts);
         return new ErpAgentService(pipeline, catalog, user, opts);
     }
 }

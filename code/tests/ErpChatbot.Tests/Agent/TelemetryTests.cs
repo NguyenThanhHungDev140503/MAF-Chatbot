@@ -40,7 +40,7 @@ public class TelemetryTests
     }
 
     private static AgentPipeline CreatePipeline(IChatClient client, ToolCatalog catalog) =>
-        new(client, catalog, new UserContext("sales_user"), [new TelemetryStep()], Options.Create(new ErpOptions()));
+        TestToolGuards.Pipeline(client, catalog, new UserContext("sales_user"), [new TelemetryStep()], Options.Create(new ErpOptions()));
 
     // ActivityListener là toàn cục nên lọc theo TraceId của root để tránh lẫn span từ test song song.
     private static async Task<List<System.Diagnostics.Activity>> CollectSpansAsync(Func<Task> scenario)

@@ -58,6 +58,11 @@ builder.Services.AddSingleton<IErpTool, GetOrderStatusTool>();
 builder.Services.AddSingleton<IErpTool, GetCustomerDebtTool>();
 builder.Services.AddSingleton<IErpTool, CreatePurchaseRequestTool>();
 builder.Services.AddSingleton<ToolCatalog>();
+
+// Chốt kiểm soát trước khi tool chạy: mỗi chốt là một IToolGuard, Order nhỏ = chạy trước. Thêm luật mới = 1 class + 1 dòng ở đây.
+builder.Services.AddScoped<IToolGuard, PermissionGuard>();
+builder.Services.AddSingleton<IToolGuard, GroundingGuard>();
+builder.Services.AddSingleton<IToolGuard, ErrorSanitizerGuard>();
 builder.Services.AddSingleton<IChatClientFactory, ChatClientFactory>();
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IChatClientFactory>().CreateClient());
 

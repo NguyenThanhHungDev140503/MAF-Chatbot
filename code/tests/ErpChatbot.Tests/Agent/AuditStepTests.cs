@@ -16,7 +16,7 @@ namespace ErpChatbot.Tests.Agent;
 public class AuditStepTests
 {
     private static AgentPipeline BuildPipeline(ScriptedChatClient client, IAuditSink sink, bool includePrompt = false) =>
-        new(
+        TestToolGuards.Pipeline(
             client,
             TestToolCatalog.Default(new InMemoryErpDataService()),
             new UserContext("sales_user"),

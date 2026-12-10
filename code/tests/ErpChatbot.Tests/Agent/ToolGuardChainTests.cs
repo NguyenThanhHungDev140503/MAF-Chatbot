@@ -9,13 +9,13 @@ using FluentAssertions;
 
 namespace ErpChatbot.Tests.Agent;
 
-public class RbacFunctionInvokerTests
+public class ToolGuardChainTests
 {
     [Fact]
     public async Task Invoker_WhenSalesCallsCustomerDebt_ReturnsStructuredPermissionDeniedError()
     {
         var userContext = new UserContext("sales_user");
-        var invoker = RbacFunctionInvoker.CreateInvoker(userContext, TestToolCatalog.Default(new InMemoryErpDataService()));
+        var invoker = TestToolGuards.CreateInvoker(userContext, TestToolCatalog.Default(new InMemoryErpDataService()));
 
         var func = AIFunctionFactory.Create(() => "debt info", name: "get_customer_debt");
         var ctx = GroundedCtx(func);
@@ -31,7 +31,7 @@ public class RbacFunctionInvokerTests
     public async Task Invoker_WhenCallingUnregisteredTool_ReturnsFailSecureError()
     {
         var userContext = new UserContext("admin_user");
-        var invoker = RbacFunctionInvoker.CreateInvoker(userContext, TestToolCatalog.Default(new InMemoryErpDataService()));
+        var invoker = TestToolGuards.CreateInvoker(userContext, TestToolCatalog.Default(new InMemoryErpDataService()));
 
         var func = AIFunctionFactory.Create(() => "unregistered", name: "delete_database");
         var ctx = GroundedCtx(func);
@@ -47,7 +47,7 @@ public class RbacFunctionInvokerTests
     public async Task Invoker_WhenAccountantCallsCustomerDebt_ExecutesSuccessfully()
     {
         var userContext = new UserContext("accountant_user");
-        var invoker = RbacFunctionInvoker.CreateInvoker(userContext, TestToolCatalog.Default(new InMemoryErpDataService()));
+        var invoker = TestToolGuards.CreateInvoker(userContext, TestToolCatalog.Default(new InMemoryErpDataService()));
 
         var func = AIFunctionFactory.Create(() => "ok debt", name: "get_customer_debt");
         var ctx = GroundedCtx(func);
@@ -60,7 +60,7 @@ public class RbacFunctionInvokerTests
     public async Task Invoker_WhenSalesCallsGetStock_ExecutesSuccessfully()
     {
         var userContext = new UserContext("sales_user");
-        var invoker = RbacFunctionInvoker.CreateInvoker(userContext, TestToolCatalog.Default(new InMemoryErpDataService()));
+        var invoker = TestToolGuards.CreateInvoker(userContext, TestToolCatalog.Default(new InMemoryErpDataService()));
 
         var func = AIFunctionFactory.Create(() => "stock 100", name: "get_stock");
         var ctx = GroundedCtx(func);
@@ -75,7 +75,7 @@ public class RbacFunctionInvokerTests
         var userContext = new UserContext("sales_user");
         var logger = new CapturingLogger();
         var expected = new InvalidOperationException("SELECT * FROM Items WHERE Code='X'");
-        var invoker = RbacFunctionInvoker.CreateInvoker(userContext, TestToolCatalog.Default(new InMemoryErpDataService()), logger);
+        var invoker = TestToolGuards.CreateInvoker(userContext, TestToolCatalog.Default(new InMemoryErpDataService()), logger);
 
         var func = AIFunctionFactory.Create(() => ThrowFor(expected), name: "get_stock");
         var ctx = GroundedCtx(func);
@@ -83,7 +83,7 @@ public class RbacFunctionInvokerTests
         Func<Task> act = async () => await invoker(ctx, CancellationToken.None);
         // Lỗi ném ra ngoài đã được làm sạch (telemetry sẽ ghi Message của nó); lỗi gốc chỉ nằm trong log.
         var thrown = await act.Should().ThrowAsync<InvalidOperationException>();
-        thrown.Which.Message.Should().Be(RbacFunctionInvoker.ToolFailedMessage);
+        thrown.Which.Message.Should().Be(ErrorSanitizerGuard.ToolFailedMessage);
         thrown.Which.InnerException.Should().BeNull();
 
         logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error && ReferenceEquals(e.Exception, expected));
@@ -94,14 +94,14 @@ public class RbacFunctionInvokerTests
     {
         var userContext = new UserContext("sales_user");
         var expected = new InvalidOperationException("SELECT * FROM Items WHERE Code='X'");
-        var invoker = RbacFunctionInvoker.CreateInvoker(userContext, TestToolCatalog.Default(new InMemoryErpDataService()));
+        var invoker = TestToolGuards.CreateInvoker(userContext, TestToolCatalog.Default(new InMemoryErpDataService()));
 
         var func = AIFunctionFactory.Create(() => ThrowFor(expected), name: "get_stock");
         var ctx = GroundedCtx(func);
 
         Func<Task> act = async () => await invoker(ctx, CancellationToken.None);
         var thrown = await act.Should().ThrowAsync<InvalidOperationException>();
-        thrown.Which.Message.Should().Be(RbacFunctionInvoker.ToolFailedMessage).And.NotContain("SELECT");
+        thrown.Which.Message.Should().Be(ErrorSanitizerGuard.ToolFailedMessage).And.NotContain("SELECT");
     }
 
     [Theory]
@@ -123,7 +123,7 @@ public class RbacFunctionInvokerTests
     public async Task TC01_Invoker_PermissionMatrix_AllowsOrDeniesPerRole(string username, string toolName, bool allowed)
     {
         var catalog = TestToolCatalog.Default(new InMemoryErpDataService());
-        var invoker = RbacFunctionInvoker.CreateInvoker(new UserContext(username), catalog);
+        var invoker = TestToolGuards.CreateInvoker(new UserContext(username), catalog);
         var func = AIFunctionFactory.Create(() => "ok", name: toolName);
         var ctx = GroundedCtx(func);
 
@@ -137,13 +137,13 @@ public class RbacFunctionInvokerTests
         {
             var err = result.Should().BeOfType<ToolSecurityError>().Subject;
             err.Error.Should().Be("PermissionDenied");
-            err.Message.Should().Contain(catalog.PermissionOf(toolName)!);
+            err.Message.Should().Contain(catalog.Find(toolName)!.Permission);
         }
     }
 
     private static async Task<object?> InvokeGetStock(string? arg, params ChatMessage[] messages)
     {
-        var invoker = RbacFunctionInvoker.CreateInvoker(new UserContext("sales_user"), TestToolCatalog.Default(new InMemoryErpDataService()));
+        var invoker = TestToolGuards.CreateInvoker(new UserContext("sales_user"), TestToolCatalog.Default(new InMemoryErpDataService()));
         var func = AIFunctionFactory.Create(() => "ok", name: "get_stock");
         var ctx = new FunctionInvocationContext
         {
@@ -203,6 +203,79 @@ public class RbacFunctionInvokerTests
         result.Should().BeOfType<ToolSecurityError>();
     }
 
+    private sealed class FakeGuard(int order, Func<FunctionInvocationContext, Func<ValueTask<object?>>, ValueTask<object?>> body) : IToolGuard
+    {
+        public int Order => order;
+        public ValueTask<object?> InvokeAsync(FunctionInvocationContext ctx, Func<ValueTask<object?>> next, CancellationToken ct) => body(ctx, next);
+    }
+
+    private static (ToolCatalog Catalog, IToolGuard Permission) PermissionFor(string username)
+    {
+        var catalog = TestToolCatalog.Default(new InMemoryErpDataService());
+        return (catalog, new PermissionGuard(new UserContext(username), catalog));
+    }
+
+    [Fact]
+    public async Task Chain_RunsGuardsInOrderAndToolLast()
+    {
+        var log = new List<string>();
+        var (_, permission) = PermissionFor("sales_user");
+        FakeGuard Logging(int order, string name) => new(order, async (_, next) =>
+        {
+            log.Add($"in:{name}");
+            var r = await next();
+            log.Add($"out:{name}");
+            return r;
+        });
+        // Đăng ký ngược thứ tự: chuỗi phải tự xếp theo Order.
+        var invoker = ToolGuardChain.Create([Logging(250, "B"), Logging(150, "A"), permission]);
+        var func = AIFunctionFactory.Create(() => { log.Add("tool"); return "ok"; }, name: "get_stock");
+
+        var result = await invoker(GroundedCtx(func), CancellationToken.None);
+
+        result?.ToString().Should().Be("ok");
+        log.Should().Equal("in:A", "in:B", "tool", "out:B", "out:A");
+    }
+
+    [Fact]
+    public async Task Chain_NewGuardThatStops_PreventsToolWithoutTouchingOthers()
+    {
+        // Thêm luật mới (ví dụ giới hạn số lần gọi) chỉ là thêm một IToolGuard.
+        int toolRuns = 0;
+        var (_, permission) = PermissionFor("sales_user");
+        var blocker = new FakeGuard(150, (_, _) => ValueTask.FromResult<object?>("bị chặn"));
+        var invoker = ToolGuardChain.Create([permission, blocker]);
+        var func = AIFunctionFactory.Create(() => { toolRuns++; return "ok"; }, name: "get_stock");
+
+        var result = await invoker(GroundedCtx(func), CancellationToken.None);
+
+        result.Should().Be("bị chặn");
+        toolRuns.Should().Be(0);
+    }
+
+    [Fact]
+    public void Chain_WithoutPermissionGuard_FailsSecure()
+    {
+        var act = () => ToolGuardChain.Create([new ErrorSanitizerGuard()]);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*PermissionGuard*");
+    }
+
+    [Fact]
+    public async Task Chain_DeniedByPermission_NeverReachesLaterGuards()
+    {
+        bool laterGuardRan = false;
+        var (_, permission) = PermissionFor("sales_user");
+        var later = new FakeGuard(150, (_, next) => { laterGuardRan = true; return next(); });
+        var invoker = ToolGuardChain.Create([permission, later]);
+        var func = AIFunctionFactory.Create(() => "debt", name: "get_customer_debt"); // sales_user không có Debt:Read
+
+        var result = await invoker(GroundedCtx(func), CancellationToken.None);
+
+        result.Should().BeOfType<ToolSecurityError>().Which.Error.Should().Be("PermissionDenied");
+        laterGuardRan.Should().BeFalse();
+    }
+
     // Ngữ cảnh hợp lệ: các tham số mã đều có giá trị và nằm trong lời người dùng.
     private static FunctionInvocationContext GroundedCtx(AIFunction func) => new()
     {
@@ -214,7 +287,7 @@ public class RbacFunctionInvokerTests
     private static string ThrowFor(Exception ex) => throw ex;
 }
 
-internal sealed class CapturingLogger : ILogger
+internal sealed class CapturingLogger : ILogger<ErrorSanitizerGuard>
 {
     public List<(LogLevel Level, Exception? Exception)> Entries { get; } = new();
 

@@ -26,12 +26,7 @@ public sealed class ToolCatalog
 
     public IList<AITool> Tools { get; }
 
-    public string? PermissionOf(string toolName) =>
-        _byName.TryGetValue(toolName, out var tool) ? tool.Permission : null;
-
-    public IReadOnlyList<string> GroundedArgumentsOf(string toolName) =>
-        _byName.TryGetValue(toolName, out var tool) ? tool.GroundedArguments : [];
-
-    public Func<ApprovalContext, ApprovalDecision>? ApprovalOf(string toolName) =>
-        _byName.TryGetValue(toolName, out var tool) ? tool.Approval : null;
+    // Một lối tra cứu duy nhất: thêm thuộc tính mới vào IErpTool không phải sửa catalog.
+    public IErpTool? Find(string toolName) =>
+        _byName.TryGetValue(toolName, out var tool) ? tool : null;
 }

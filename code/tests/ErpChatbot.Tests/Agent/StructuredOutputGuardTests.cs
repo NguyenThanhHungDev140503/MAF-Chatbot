@@ -15,7 +15,7 @@ public class StructuredOutputGuardTests
     private const string ValidJson = """{"items":[{"productCode":"SP-002","quantity":8},{"productCode":"SP-003","quantity":3}]}""";
 
     private static AIAgent BuildAgent(IChatClient client) =>
-        new AgentPipeline(
+        TestToolGuards.Pipeline(
             client,
             TestToolCatalog.Default(new InMemoryErpDataService()),
             new UserContext("sales_user"),
@@ -128,7 +128,7 @@ public class StructuredOutputGuardTests
         FunctionCallContent Call(string id) =>
             new(id, "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-001" });
         var client = new ScriptedChatClient([Call("c1")], [Call("c2")], [Call("c3")], [Call("c4")], [new TextContent("không phải json")]);
-        var agent = new AgentPipeline(
+        var agent = TestToolGuards.Pipeline(
             client,
             new ErpChatbot.Agent.Tools.ToolCatalog([new ThrowingStockTool()]),
             new UserContext("sales_user"),

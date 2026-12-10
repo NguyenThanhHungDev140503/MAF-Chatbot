@@ -107,7 +107,7 @@ public class ErpAgentService : IErpAgentService
                                 hasCall ? call.Args : "",
                                 hasCall ? (long)Stopwatch.GetElapsedTime(call.StartTs).TotalMilliseconds : 0,
                                 fr.Exception == null && fr.Result is not ToolSecurityError,
-                                fr.Result is ToolSecurityError se ? se.Message : (fr.Exception != null ? RbacFunctionInvoker.ToolFailedMessage : null));
+                                fr.Result is ToolSecurityError se ? se.Message : (fr.Exception != null ? ErrorSanitizerGuard.ToolFailedMessage : null));
                         }
                     }
                 }
@@ -138,7 +138,8 @@ public class ErpAgentService : IErpAgentService
                 string? rejectReason = null;
 
                 // 1. Kiểm tra RBAC trước: thiếu quyền (hoặc tool chưa đăng ký quyền) thì từ chối ngay, KHÔNG hỏi duyệt!
-                var permission = _catalog.PermissionOf(toolName);
+                var tool = _catalog.Find(toolName);
+                var permission = tool?.Permission;
                 string argsSummary = SummarizeArgs(argsDict);
                 if (permission is null || !_userContext.HasPermission(permission))
                 {
@@ -155,7 +156,7 @@ public class ErpAgentService : IErpAgentService
                 {
                     // 2. Luật duyệt do chính tool khai báo. ToolCatalog chỉ bọc ApprovalRequiredAIFunction khi tool khai báo Approval,
                     //    nên nhánh mặc định "Ask" bên dưới chỉ là phòng thủ thêm; test WriteTools_MustDeclareApproval giữ tool ghi không quên khai báo.
-                    var decision = _catalog.ApprovalOf(toolName)?.Invoke(
+                    var decision = tool?.Approval?.Invoke(
                                        new ApprovalContext(toolName, argsDict, turnCumulativePrQuantity, _options.AutoApproveQuantityThreshold))
                                    ?? new ApprovalDecision.Ask($"Yêu cầu phê duyệt thực thi '{toolName}'");
 

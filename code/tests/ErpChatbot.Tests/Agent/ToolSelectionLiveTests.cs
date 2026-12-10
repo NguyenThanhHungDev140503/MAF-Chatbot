@@ -56,7 +56,7 @@ public class ToolSelectionLiveTests(ITestOutputHelper output)
         using var client = new ChatClientFactory(Options.Create(llm)).CreateClient();
         var erp = new InMemoryErpDataService();
         var user = new UserContext("sales_user");
-        var pipeline = new AgentPipeline(client, TestToolCatalog.Default(erp), user, [], Options.Create(erpOptions));
+        var pipeline = TestToolGuards.Pipeline(client, TestToolCatalog.Default(erp), user, [], Options.Create(erpOptions));
 
         output.WriteLine($"Model={llm.Model}, Temperature={llm.Temperature}, số lần mỗi câu={runs}");
         int correct = 0, total = 0;

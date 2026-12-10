@@ -80,7 +80,7 @@ public class ToolEventsFromStreamSpikeTests
     {
         var catalog = TestToolCatalog.Default(erpService);
         var tools = catalog.Tools;
-        var invoker = RbacFunctionInvoker.CreateInvoker(userContext, catalog, null);
+        var invoker = TestToolGuards.CreateInvoker(userContext, catalog);
 
         var clientWithFunctions = new ChatClientBuilder(baseClient)
             .UseFunctionInvocation(configure: f =>
@@ -188,7 +188,7 @@ public class ToolEventsFromStreamSpikeTests
         result.Exception.Should().NotBeNull();
         result.Exception.Should().BeOfType<InvalidOperationException>();
         // Invoker ném lại lỗi đã làm sạch: chi tiết gốc (SQL) không còn nằm trong exception, chỉ nằm trong log.
-        result.Exception!.Message.Should().Be(RbacFunctionInvoker.ToolFailedMessage).And.NotContain("SELECT");
+        result.Exception!.Message.Should().Be(ErrorSanitizerGuard.ToolFailedMessage).And.NotContain("SELECT");
         result.Result.Should().BeOfType<string>();
         result.Result!.ToString().Should().NotContain("SELECT");
     }

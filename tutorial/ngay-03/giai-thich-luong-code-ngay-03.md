@@ -95,7 +95,7 @@ graph LR
     DI --> Cat["ToolCatalog: giữ danh sách tool"]
     Cat -->|"catalog.Tools: danh sách đưa cho model"| Pipe["AgentPipeline.Build: AsAIAgent với tools"]
     Pipe --> Agent["AIAgent: chỉ biết các tool đã cắm"]
-    Cat -->|"quyền, luật duyệt, tham số mã"| Rules["các IToolGuard và ErpAgentService"]
+    Cat -->|"quyền, luật duyệt, tham số mã"| Rules["các IToolGuard và ApprovalGate"]
 ```
 
 | Việc | Làm gì | Có phải sửa `AgentPipeline`, `ErpAgentService`, các `IToolGuard`? |
@@ -573,7 +573,7 @@ if (cumulative > ctx.Threshold)
 return new ApprovalDecision.Auto();
 ```
 
-`ErpAgentService` (dòng 140-190) chỉ hỏi catalog "tool này quyết định gì?" rồi xử lý `Auto`/`Ask`/`Deny`; nó **không còn biết** luật riêng của từng tool.
+`ApprovalGate` (`Services/ApprovalGate.cs`) kiểm quyền, hỏi tool "quyết định gì?" rồi xử lý `Auto`/`Ask`/`Deny`; nó **không biết** luật riêng của từng tool. `ErpAgentService` chỉ đọc luồng trả lời và chuyển yêu cầu duyệt cho `ApprovalGate`.
 
 <div class="page-footer"><span>Ngày 3 — Luồng thật của chatbot ERP</span><span>Trang 6</span></div>
 <div class="page-break"></div>
@@ -733,7 +733,8 @@ OTEL_CONSOLE=1 dotnet run --project code/src/ErpChatbot.Cli
 | `Agent/Security/GroundingGuard.cs` (Order 200) | Agent | Chốt kiểm mã: mã phải có trong lời khách hoặc kết quả tool trước |
 | `Agent/Security/ErrorSanitizerGuard.cs` (Order 300) | Agent | Chốt trong cùng: bắt lỗi tool, ghi log, ném câu chung |
 | `Agent/Security/ToolSecurityError.cs` | Agent | Kết quả từ chối trả cho model |
-| `Agent/Services/ErpAgentService.cs` | Agent | Vòng hỏi đáp + duyệt; dùng pipeline và catalog |
+| `Agent/Services/ErpAgentService.cs` | Agent | Vòng hỏi đáp theo luồng; dùng pipeline và `ApprovalGate` |
+| `Agent/Services/ApprovalGate.cs` | Agent | Xử lý yêu cầu duyệt: kiểm quyền, luật của tool, hỏi người dùng |
 | `Agent/Services/ErpReportService.cs` | Agent | Báo cáo tồn thấp: ERP trước, model trình bày, validator |
 | `Agent/Services/StructuredOutputGuard.cs` | Agent | Gọi model trả JSON, kiểm, thử lại tùy cấu hình |
 | `Core/Interfaces/IAuditSink.cs`, `IErpReportService.cs` | Core | Hợp đồng ghi sổ, báo cáo |

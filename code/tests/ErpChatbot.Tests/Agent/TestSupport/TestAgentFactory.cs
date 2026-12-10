@@ -13,6 +13,6 @@ public static class TestAgentFactory
     {
         var catalog = TestToolCatalog.Default(erp);
         var pipeline = TestToolGuards.Pipeline(chat, catalog, user, [], opts);
-        return new ErpAgentService(pipeline, catalog, user, opts);
+        return new ErpAgentService(pipeline, new ApprovalGate(catalog, user, opts));
     }
 }

@@ -75,6 +75,7 @@ builder.Services.AddScoped<AgentPipeline>();
 
 builder.Services.AddScoped<StructuredOutputGuard>();
 builder.Services.AddScoped<IErpReportService, ErpReportService>();
+builder.Services.AddScoped<ApprovalGate>();
 builder.Services.AddScoped<IErpAgentService, ErpAgentService>();
 builder.Services.AddScoped<CliCommandHandler>();
 

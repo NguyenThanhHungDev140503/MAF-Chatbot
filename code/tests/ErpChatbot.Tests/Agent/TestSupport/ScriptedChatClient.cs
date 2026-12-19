@@ -18,6 +18,7 @@ public sealed class ScriptedChatClient : IChatClient
     public TimeSpan DelayBetweenUpdates { get; init; }
     public int ModelCalls { get; private set; }
     public List<IReadOnlyList<ChatMessage>> ReceivedMessages { get; } = new();
+    public List<string?> ReceivedInstructions { get; } = new();
 
     public ChatClientMetadata Metadata => new("ScriptedChatClient");
     public void Dispose() { }
@@ -33,6 +34,7 @@ public sealed class ScriptedChatClient : IChatClient
     {
         ModelCalls++;
         ReceivedMessages.Add(chatMessages.ToList());
+        ReceivedInstructions.Add(options?.Instructions);
         AIContent[] turn = _turns.Count > 0 ? _turns.Dequeue() : [new TextContent("(hết kịch bản)")];
 
         var updates = new List<ChatResponseUpdate>();

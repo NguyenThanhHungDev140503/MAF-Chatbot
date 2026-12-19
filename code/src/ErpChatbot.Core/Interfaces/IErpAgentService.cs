@@ -20,5 +20,17 @@ public interface IErpAgentService
         CancellationToken cancellationToken = default);
 
     Task ResetSessionAsync();
+
+    /// <summary>Lưu hội thoại hiện tại cho người đang đăng nhập. Tên không hợp lệ thì ném <see cref="ArgumentException"/>.</summary>
+    Task SaveConversationAsync(string name, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Mở lại hội thoại đã lưu của chính người đang đăng nhập, thay cho hội thoại hiện tại.
+    /// false = không có; khi trả false hoặc ném lỗi thì hội thoại hiện tại giữ nguyên.
+    /// </summary>
+    Task<bool> LoadConversationAsync(string name, CancellationToken cancellationToken = default);
+
+    /// <summary>Toàn bộ hội thoại hiện tại, cũ trước mới sau.</summary>
+    IReadOnlyList<HistoryEntry> GetHistory();
     SessionStats GetStats();
 }

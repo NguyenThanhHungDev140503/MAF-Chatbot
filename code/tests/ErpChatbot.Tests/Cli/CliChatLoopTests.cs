@@ -12,6 +12,10 @@ public class CliChatLoopTests
 {
     private class ScriptedAgentService(Func<CancellationToken, IAsyncEnumerable<AgentResponseEvent>> script) : IErpAgentService
     {
+        public Task SaveConversationAsync(string name, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> LoadConversationAsync(string name, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IReadOnlyList<HistoryEntry> GetHistory() => throw new NotSupportedException();
+
         public int ResetCalls { get; private set; }
 
         public IAsyncEnumerable<AgentResponseEvent> RunStreamingAsync(
@@ -45,6 +49,10 @@ public class CliChatLoopTests
     // Giả lập agent đòi duyệt phiếu mua 100 cái và lưu quyết định CLI trả về.
     private class ApprovalAskingAgentService : IErpAgentService
     {
+        public Task SaveConversationAsync(string name, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> LoadConversationAsync(string name, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IReadOnlyList<HistoryEntry> GetHistory() => throw new NotSupportedException();
+
         public bool? LastDecision { get; private set; }
 
         public async IAsyncEnumerable<AgentResponseEvent> RunStreamingAsync(

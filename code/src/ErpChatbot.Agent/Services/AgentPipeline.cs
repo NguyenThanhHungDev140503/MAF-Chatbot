@@ -1,3 +1,4 @@
+using ErpChatbot.Agent.Context;
 using ErpChatbot.Agent.Pipeline;
 using ErpChatbot.Agent.Security;
 using ErpChatbot.Agent.Tools;
@@ -13,7 +14,9 @@ public sealed class AgentPipeline(
     ToolCatalog catalog,
     IEnumerable<IToolGuard> guards,
     IEnumerable<IAgentStep> steps,
-    IOptions<ErpOptions> options)
+    IOptions<ErpOptions> options,
+    IEnumerable<AIContextProvider>? contextProviders = null,   // thêm ngữ cảnh cho model: đăng ký trong DI
+    ChatHistoryProvider? historyProvider = null)               // null = bộ nhớ + giới hạn Erp:MaxHistoryTurns
 {
     public AIAgent Build()
     {
@@ -33,10 +36,14 @@ public sealed class AgentPipeline(
             .UseOpenTelemetry(sourceName: ErpTelemetry.SourceName, configure: o => o.EnableSensitiveData = false)
             .Build();
 
-        var builder = clientWithFunctions.AsAIAgent(
-            instructions: options.Value.Instructions,
-            name: options.Value.AssistantName,
-            tools: catalog.Tools).AsBuilder();
+        var builder = clientWithFunctions.AsAIAgent(new ChatClientAgentOptions
+        {
+            Id = "erp-assistant",   // cố định để log và session khớp nhau giữa các lần chạy
+            Name = options.Value.AssistantName,
+            ChatOptions = new ChatOptions { Instructions = options.Value.Instructions, Tools = catalog.Tools },
+            AIContextProviders = contextProviders?.ToList(),
+            ChatHistoryProvider = historyProvider ?? DefaultHistory(),
+        }).AsBuilder();
 
         foreach (var step in steps.OrderBy(s => s.Order))
         {
@@ -44,5 +51,15 @@ public sealed class AgentPipeline(
         }
 
         return builder.Build();
+    }
+
+    // Mặc định: lưu trong bộ nhớ (đi theo session), lọc bớt lúc GỬI cho model; bản lưu giữ đủ.
+    private InMemoryChatHistoryProvider DefaultHistory()
+    {
+        var maxTurns = options.Value.MaxHistoryTurns;
+        return new InMemoryChatHistoryProvider(new InMemoryChatHistoryProviderOptions
+        {
+            ProvideOutputMessageFilter = maxTurns > 0 ? history => HistoryWindow.LastTurns(history, maxTurns) : null,
+        });
     }
 }

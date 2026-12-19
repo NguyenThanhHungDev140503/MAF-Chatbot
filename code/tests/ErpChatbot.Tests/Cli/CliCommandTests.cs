@@ -13,6 +13,10 @@ public class CliCommandTests
 {
     private class FakeAgentService : IErpAgentService
     {
+        public Task SaveConversationAsync(string name, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> LoadConversationAsync(string name, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IReadOnlyList<HistoryEntry> GetHistory() => throw new NotSupportedException();
+
         public int ResetCalls { get; private set; }
         public int PromptCalls { get; private set; }
         public SessionStats Stats { get; } = new();

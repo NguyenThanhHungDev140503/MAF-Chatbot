@@ -18,6 +18,10 @@ public class CliCommandHandlerTests
 {
     private class FakeAgentService : IErpAgentService
     {
+        public Task SaveConversationAsync(string name, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> LoadConversationAsync(string name, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public IReadOnlyList<HistoryEntry> GetHistory() => throw new NotSupportedException();
+
         public bool ResetCalled { get; private set; }
 
         public async IAsyncEnumerable<AgentResponseEvent> RunStreamingAsync(

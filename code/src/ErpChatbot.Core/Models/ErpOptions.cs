@@ -7,6 +7,8 @@ public class ErpOptions
 
     // Số lượng tối đa tự duyệt không hỏi y/n; mặc định 0 = mọi phiếu đều phải hỏi (chốt 2026-11-18, spec §6.3).
     public int AutoApproveQuantityThreshold { get; set; } = DefaultAutoApproveQuantityThreshold;
+    // Số lượt gần nhất gửi cho model (lịch sử lưu vẫn đủ). 0 = gửi toàn bộ.
+    public int MaxHistoryTurns { get; set; } = 20;
     public string AssistantName { get; set; } = "Trợ lý ERP";
     public string CompanyName { get; set; } = "Doanh nghiệp Demo";
     public string Instructions { get; set; } =

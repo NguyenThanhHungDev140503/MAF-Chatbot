@@ -1,4 +1,5 @@
 using System.Text;
+using ErpChatbot.Agent.Context;
 using ErpChatbot.Agent.Pipeline;
 using ErpChatbot.Agent.Security;
 using ErpChatbot.Agent.Services;
@@ -9,6 +10,7 @@ using ErpChatbot.Core.Models;
 using ErpChatbot.Core.Models.Rbac;
 using ErpChatbot.Infrastructure.Factories;
 using ErpChatbot.Infrastructure.Services;
+using Microsoft.Agents.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -71,12 +73,22 @@ builder.Services.Configure<AuditOptions>(builder.Configuration.GetSection(AuditO
 builder.Services.AddSingleton<IAuditSink, FileAuditSink>();
 builder.Services.AddSingleton<IAgentStep, AuditStep>();
 builder.Services.AddSingleton<IAgentStep, TelemetryStep>();
+// Thông tin thêm cho model: mỗi nguồn là một AIContextProvider của MAF.
+builder.Services.AddScoped<AIContextProvider, ErpUserContextProvider>();
 builder.Services.AddScoped<AgentPipeline>();
+
+// Kho hội thoại cho /save, /load.
+builder.Services.Configure<ConversationOptions>(builder.Configuration.GetSection(ConversationOptions.SectionName));
+builder.Services.AddSingleton<IConversationStore, FileConversationStore>();
 
 builder.Services.AddScoped<StructuredOutputGuard>();
 builder.Services.AddScoped<IErpReportService, ErpReportService>();
 builder.Services.AddScoped<ApprovalGate>();
 builder.Services.AddScoped<IErpAgentService, ErpAgentService>();
+// Lệnh CLI mới = 1 class ICliCommand + 1 dòng AddScoped<ICliCommand, ...>() ở đây; lệnh có sẵn nằm trong CliCommandHandler.
+builder.Services.AddScoped<ICliCommand, SaveConversationCommand>();
+builder.Services.AddScoped<ICliCommand, LoadConversationCommand>();
+builder.Services.AddScoped<ICliCommand, HistoryCommand>();
 builder.Services.AddScoped<CliCommandHandler>();
 
 // OpenTelemetry SDK ở composition root: Agent chỉ phát span qua ActivitySource, việc thu và xuất nằm ở đây.
@@ -106,7 +118,7 @@ Console.WriteLine($"   Người dùng: {userContext.CurrentUser.Username} ({stri
 Console.WriteLine($"   Provider: {llmOptions.Provider} | Model: {llmOptions.Model}");
 Console.WriteLine($"   Endpoint: {llmOptions.Ollama.Endpoint}");
 Console.WriteLine("===============================================================");
-Console.WriteLine("Gõ /whoami để xem quyền, /user <tên> để đổi user, /reset để xoá session, /exit để thoát.\n");
+Console.WriteLine("Gõ /help để xem lệnh, /save <tên> để lưu hội thoại, /load <tên> để mở lại, /exit để thoát.\n");
 
 Console.Write("Đang kiểm tra kết nối LLM (tối đa 30s nếu model đang nạp)... ");
 var (isHealthy, healthMessage) = await factory.CheckHealthAsync();

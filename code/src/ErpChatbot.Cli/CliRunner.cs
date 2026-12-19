@@ -16,10 +16,7 @@ public enum CliInputResult
 
 public class CliCommandHandler
 {
-    private readonly IErpAgentService _agentService;
-    private readonly IUserContext _userContext;
-    private readonly LlmOptions _llmOptions;
-    private readonly ErpOptions _erpOptions;
+    private readonly Dictionary<string, ICliCommand> _byName = new(StringComparer.OrdinalIgnoreCase);
 
     public CliCommandHandler(
         IErpAgentService agentService,
@@ -41,8 +38,9 @@ public class CliCommandHandler
         IErpAgentService agentService,
         IUserContext userContext,
         IOptions<LlmOptions> llmOptions,
-        IOptions<ErpOptions> erpOptions)
-        : this(agentService, userContext, llmOptions.Value, erpOptions.Value)
+        IOptions<ErpOptions> erpOptions,
+        IEnumerable<ICliCommand> extraCommands)
+        : this(agentService, userContext, llmOptions.Value, erpOptions.Value, extraCommands)
     {
     }
 
@@ -50,12 +48,30 @@ public class CliCommandHandler
         IErpAgentService agentService,
         IUserContext userContext,
         LlmOptions llmOptions,
-        ErpOptions erpOptions)
+        ErpOptions erpOptions,
+        IEnumerable<ICliCommand>? extraCommands = null)
     {
-        _agentService = agentService;
-        _userContext = userContext;
-        _llmOptions = llmOptions;
-        _erpOptions = erpOptions;
+        List<ICliCommand> commands =
+        [
+            new SwitchUserCommand(agentService, userContext),
+            new WhoAmICommand(userContext),
+            new ResetCommand(agentService),
+            new StatsCommand(agentService),
+            new InfoCommand(userContext, llmOptions, erpOptions, () => string.Join(", ", _byName.Values.Distinct().Select(c => c.Usage))),
+            new ExitCommand(),
+            .. extraCommands ?? [],
+        ];
+
+        foreach (var command in commands)
+        {
+            foreach (var name in command.Names)
+            {
+                if (!_byName.TryAdd(name, command))
+                {
+                    throw new ArgumentException($"Lệnh CLI bị trùng tên: '{name}'.", nameof(extraCommands));
+                }
+            }
+        }
     }
 
     public async Task<CliInputResult> HandleInputAsync(string input, CancellationToken cancellationToken)
@@ -66,95 +82,20 @@ public class CliCommandHandler
             return CliInputResult.Ignored;
         }
 
-        if (trimmed.Equals("/exit", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("/quit", StringComparison.OrdinalIgnoreCase))
+        if (!trimmed.StartsWith('/'))
         {
-            return CliInputResult.Exit;
+            return CliInputResult.SendToLlm;
         }
 
-        if (trimmed.Equals("/reset", StringComparison.OrdinalIgnoreCase))
+        var parts = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var args = parts[1..];
+        if (_byName.TryGetValue(parts[0], out var found) && (args.Length == 0 || found.AcceptsArguments))
         {
-            await _agentService.ResetSessionAsync();
-            Console.WriteLine("\n[HỆ THỐNG] Đã xoá lịch sử phiên chat. Agent đã bắt đầu một phiên mới.\n");
-            return CliInputResult.Handled;
+            return await found.ExecuteAsync(args, cancellationToken);
         }
 
-        if (trimmed.Equals("/stats", StringComparison.OrdinalIgnoreCase))
-        {
-            var stats = _agentService.GetStats();
-            Console.WriteLine($"\n--- THỐNG KÊ PHIÊN CHAT ---");
-            Console.WriteLine($"Số lượt trò chuyện: {stats.TurnCount}");
-            Console.WriteLine($"Tổng Token vào (Input):  {stats.TotalInputTokens}");
-            Console.WriteLine($"Tổng Token ra (Output): {stats.TotalOutputTokens}");
-            Console.WriteLine($"Tổng Token đã dùng:     {stats.TotalTokens}\n");
-            return CliInputResult.Handled;
-        }
-
-        if (trimmed.StartsWith("/user", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.StartsWith("/role", StringComparison.OrdinalIgnoreCase))
-        {
-            var parts = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (parts.Length < 2)
-            {
-                Console.WriteLine("\n[HƯỚNG DẪN] Cú pháp: /user <tên_user> (ví dụ: /user sales_user, /user accountant_user, /user admin_user)\n");
-                return CliInputResult.Handled;
-            }
-
-            string targetUser = parts[1];
-            try
-            {
-                _userContext.SwitchUser(targetUser);
-                await _agentService.ResetSessionAsync();
-                var u = _userContext.CurrentUser;
-                Console.ForegroundColor = ConsoleColor.Green;
-                Console.WriteLine($"\n[NGƯỜI DÙNG] Đã chuyển sang tài khoản: {u.Username} ({u.FullName})");
-                Console.WriteLine($"  Vai trò: {string.Join(", ", u.Roles.Select(r => r.Name))}");
-                Console.WriteLine($"  Quyền hạn: {string.Join(", ", u.EffectivePermissions)}");
-                Console.WriteLine("  (Đã tự động làm mới phiên hội thoại để bảo mật dữ liệu giữa các người dùng)\n");
-                Console.ResetColor();
-            }
-            catch (Exception ex)
-            {
-                Console.ForegroundColor = ConsoleColor.Red;
-                Console.WriteLine($"\n[LỖI] {ex.Message}\n");
-                Console.ResetColor();
-            }
-            return CliInputResult.Handled;
-        }
-
-        if (trimmed.Equals("/whoami", StringComparison.OrdinalIgnoreCase))
-        {
-            var u = _userContext.CurrentUser;
-            Console.WriteLine($"\n--- THÔNG TIN TÀI KHOẢN ĐANG ĐĂNG NHẬP ---");
-            Console.WriteLine($"Mã:       {u.Id}");
-            Console.WriteLine($"Tên user: {u.Username}");
-            Console.WriteLine($"Họ tên:   {u.FullName}");
-            Console.WriteLine($"Vai trò:  {string.Join(", ", u.Roles.Select(r => $"{r.Name} ({r.Description})"))}");
-            Console.WriteLine($"Quyền:    {string.Join(", ", u.EffectivePermissions)}\n");
-            return CliInputResult.Handled;
-        }
-
-        if (trimmed.Equals("/info", StringComparison.OrdinalIgnoreCase) ||
-            trimmed.Equals("/help", StringComparison.OrdinalIgnoreCase))
-        {
-            var u = _userContext.CurrentUser;
-            Console.WriteLine($"\n--- THÔNG TIN HỆ THỐNG ---");
-            Console.WriteLine($"Trợ lý:    {_erpOptions.AssistantName} ({_erpOptions.CompanyName})");
-            Console.WriteLine($"Chỉ dẫn:   {_erpOptions.Instructions}");
-            Console.WriteLine($"Tài khoản: {u.Username} (Vai trò: {string.Join(", ", u.Roles.Select(r => r.Name))})");
-            Console.WriteLine($"Provider:  {_llmOptions.Provider} | Model: {_llmOptions.Model}");
-            Console.WriteLine($"Endpoint:  {_llmOptions.Ollama.Endpoint}");
-            Console.WriteLine($"Lệnh: /user <tên>, /whoami, /reset, /stats, /info, /exit\n");
-            return CliInputResult.Handled;
-        }
-
-        if (trimmed.StartsWith("/"))
-        {
-            Console.WriteLine($"\n[CẢNH BÁO] Lệnh '{trimmed}' không hợp lệ. Gõ /info hoặc /help để xem danh sách lệnh.\n");
-            return CliInputResult.Handled;
-        }
-
-        return CliInputResult.SendToLlm;
+        Console.WriteLine($"\n[CẢNH BÁO] Lệnh '{trimmed}' không hợp lệ. Gõ /info hoặc /help để xem danh sách lệnh.\n");
+        return CliInputResult.Handled;
     }
 }
 

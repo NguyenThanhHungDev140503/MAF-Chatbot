@@ -2,6 +2,7 @@ bin/
 obj/
 appsettings.Local.json
 logs/
+conversations/
 .planning/*
 .idea
 graphify-out/*

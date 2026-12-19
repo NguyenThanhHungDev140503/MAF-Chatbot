@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using ErpChatbot.Agent.Security;
 using ErpChatbot.Core.Interfaces;
 using ErpChatbot.Core.Models;
@@ -12,15 +13,19 @@ public class ErpAgentService : IErpAgentService
 {
     private readonly AgentPipeline _pipeline;
     private readonly ApprovalGate _approvals;
+    private readonly IConversationStore _conversations;
+    private readonly IUserContext _userContext;
     private readonly SessionStats _stats = new();
 
     private AIAgent _agent;
     private AgentSession? _session;
 
-    public ErpAgentService(AgentPipeline pipeline, ApprovalGate approvals)
+    public ErpAgentService(AgentPipeline pipeline, ApprovalGate approvals, IConversationStore conversations, IUserContext userContext)
     {
         _pipeline = pipeline;
         _approvals = approvals;
+        _conversations = conversations;
+        _userContext = userContext;
 
         _agent = _pipeline.Build();
     }
@@ -126,6 +131,48 @@ public class ErpAgentService : IErpAgentService
         _agent = _pipeline.Build();
         _session = await _agent.CreateSessionAsync();
     }
+
+    public async Task SaveConversationAsync(string name, CancellationToken cancellationToken = default)
+    {
+        _session ??= await _agent.CreateSessionAsync(cancellationToken);
+        JsonElement state = await _agent.SerializeSessionAsync(_session, cancellationToken: cancellationToken);
+        await _conversations.SaveAsync(_userContext.CurrentUser.Username, name, state.GetRawText(), cancellationToken);
+    }
+
+    public async Task<bool> LoadConversationAsync(string name, CancellationToken cancellationToken = default)
+    {
+        var saved = await _conversations.LoadAsync(_userContext.CurrentUser.Username, name, cancellationToken);
+        if (saved is null)
+        {
+            return false;
+        }
+
+        using var document = JsonDocument.Parse(saved);
+        _session = await _agent.DeserializeSessionAsync(document.RootElement, cancellationToken: cancellationToken);
+        return true;
+    }
+
+    public IReadOnlyList<HistoryEntry> GetHistory()
+    {
+        if (_session is null || !_session.TryGetInMemoryChatHistory(out var messages))
+        {
+            return [];
+        }
+
+        // Bỏ tin "tool": kết quả thô có thể chứa dữ liệu hoặc lỗi không dành cho người xem.
+        return messages
+            .Where(m => m.Role != ChatRole.Tool)
+            .Select(m => new HistoryEntry(m.Role.Value, string.Join(" ", m.Contents.Select(Describe).Where(t => t.Length > 0))))
+            .Where(entry => entry.Text.Length > 0)
+            .ToList();
+    }
+
+    private static string Describe(AIContent content) => content switch
+    {
+        TextContent text => text.Text,
+        FunctionCallContent call => $"[gọi {call.Name}]",
+        _ => "",
+    };
 
     public SessionStats GetStats() => _stats;
 }

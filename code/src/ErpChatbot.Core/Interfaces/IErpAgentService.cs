@@ -4,6 +4,7 @@ namespace ErpChatbot.Core.Interfaces;
 
 /// <summary>
 /// Quản lý vòng đời hội thoại của Trợ lý ERP sử dụng Microsoft Agent Framework (MAF).
+/// Hội thoại tự được lưu sau mỗi vòng chạy xong; đổi người dùng mà chưa reset thì lượt chat bị từ chối.
 /// <para>
 /// <b>LƯU Ý SỞ HỮU TRẠNG THÁI (Session Ownership):</b><br/>
 /// Mỗi instance của implementation giữ một phiên <c>AgentSession</c> và <c>SessionStats</c> làm mutable field riêng.
@@ -19,16 +20,17 @@ public interface IErpAgentService
         Func<AgentApprovalRequiredEvent, Task<bool>>? approvalHandler = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>Bắt đầu hội thoại mới. Hội thoại cũ vẫn còn trong kho.</summary>
     Task ResetSessionAsync();
 
-    /// <summary>Lưu hội thoại hiện tại cho người đang đăng nhập. Tên không hợp lệ thì ném <see cref="ArgumentException"/>.</summary>
-    Task SaveConversationAsync(string name, CancellationToken cancellationToken = default);
+    /// <summary>Hội thoại đã lưu của người đang đăng nhập, mới nhất trước.</summary>
+    Task<IReadOnlyList<ConversationSummary>> ListConversationsAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Mở lại hội thoại đã lưu của chính người đang đăng nhập, thay cho hội thoại hiện tại.
+    /// Mở lại hội thoại của chính người đang đăng nhập, thay cho hội thoại hiện tại.
     /// false = không có; khi trả false hoặc ném lỗi thì hội thoại hiện tại giữ nguyên.
     /// </summary>
-    Task<bool> LoadConversationAsync(string name, CancellationToken cancellationToken = default);
+    Task<bool> OpenConversationAsync(string id, CancellationToken cancellationToken = default);
 
     /// <summary>Toàn bộ hội thoại hiện tại, cũ trước mới sau.</summary>
     IReadOnlyList<HistoryEntry> GetHistory();

@@ -30,6 +30,9 @@ public sealed class ConversationTests : IDisposable
         await foreach (var _ in service.RunStreamingAsync(text, _ => Task.FromResult(true))) { }
     }
 
+    private static async Task<bool> OpenLatest(IErpAgentService service) =>
+        await service.OpenConversationAsync((await service.ListConversationsAsync())[0].Id);
+
     private static FunctionCallContent Call(string id, string tool, params (string Key, object Value)[] args) =>
         new(id, tool, args.ToDictionary(a => a.Key, a => (object?)a.Value));
 
@@ -40,11 +43,10 @@ public sealed class ConversationTests : IDisposable
     {
         var first = Service(new ScriptedChatClient([new TextContent("chào Hùng")]), new UserContext("sales_user"));
         await Say(first, "tôi là Hùng");
-        await first.SaveConversationAsync("ca-sang");
 
         var model = new ScriptedChatClient([new TextContent("bạn là Hùng")]);
         var restarted = Service(model, new UserContext("sales_user"));
-        (await restarted.LoadConversationAsync("ca-sang")).Should().BeTrue();
+        (await OpenLatest(restarted)).Should().BeTrue();
         await Say(restarted, "tôi là ai?");
 
         Texts(model.ReceivedMessages[0]).Should().ContainInOrder("tôi là Hùng", "chào Hùng", "tôi là ai?");
@@ -56,12 +58,13 @@ public sealed class ConversationTests : IDisposable
         var user = new UserContext("accountant_user");
         var service = Service(new ScriptedChatClient([new TextContent("ok")]), user);
         await Say(service, "công nợ bí mật");
-        await service.SaveConversationAsync("so-no");
+        var id = (await service.ListConversationsAsync())[0].Id;
 
         user.SwitchUser("sales_user");
         await service.ResetSessionAsync();
 
-        (await service.LoadConversationAsync("so-no")).Should().BeFalse();
+        (await service.ListConversationsAsync()).Should().BeEmpty();
+        (await service.OpenConversationAsync(id)).Should().BeFalse();
         service.GetHistory().Should().BeEmpty();
     }
 
@@ -71,7 +74,7 @@ public sealed class ConversationTests : IDisposable
         var service = Service(new ScriptedChatClient([new TextContent("ok")]), new UserContext("sales_user"));
         await Say(service, "đang nói dở");
 
-        (await service.LoadConversationAsync("khong-co")).Should().BeFalse();
+        (await service.OpenConversationAsync("khong-co")).Should().BeFalse();
 
         service.GetHistory().Should().Contain(new HistoryEntry("user", "đang nói dở"));
     }
@@ -103,11 +106,10 @@ public sealed class ConversationTests : IDisposable
         var first = Service(model, new UserContext("sales_user"));
         await Say(first, "đặt mua 5 cái SP-003");
         await Say(first, "còn món kia?");
-        await first.SaveConversationAsync("co-duyet");
 
         var next = new ScriptedChatClient([new TextContent("tiếp tục")]);
         var restarted = Service(next, new UserContext("sales_user"));
-        (await restarted.LoadConversationAsync("co-duyet")).Should().BeTrue();
+        (await OpenLatest(restarted)).Should().BeTrue();
         await Say(restarted, "tiếp đi");
 
         Texts(next.ReceivedMessages[0]).Should().Contain("đặt mua 5 cái SP-003").And.Contain("còn món kia?");
@@ -151,6 +153,58 @@ public sealed class ConversationTests : IDisposable
 
         service.GetHistory().Select(h => h.Text).Should().ContainInOrder("chào", "mua SP-003 hai lần", "đã tạo hai phiếu", "cảm ơn");
         Texts(model.ReceivedMessages[^1]).Should().Contain("cảm ơn").And.NotContain("chào");
+    }
+
+    [Fact]
+    public async Task EachConversation_IsSavedOnce_TitledByFirstQuestion()
+    {
+        var service = Service(new ScriptedChatClient([new TextContent("a")], [new TextContent("b")], [new TextContent("c")]), new UserContext("sales_user"));
+        await service.ResetSessionAsync();
+        (await service.ListConversationsAsync()).Should().BeEmpty();   // chưa chat thì chưa có file
+
+        await Say(service, new string('x', 80));
+        await Say(service, "câu hai");
+        await service.ResetSessionAsync();
+        await Say(service, "hội thoại hai");
+
+        (await service.ListConversationsAsync()).Select(c => c.Title).Should().Equal("hội thoại hai", new string('x', 60));
+    }
+
+    [Fact]
+    public async Task StoreFailure_KeepsAnswer_AndReportsNotSaved()
+    {
+        var service = TestAgentFactory.Create(new ScriptedChatClient([new TextContent("trả lời")]), new InMemoryErpDataService(),
+            new UserContext("sales_user"), Options.Create(new ErpOptions()), new BrokenStore());
+
+        var events = new List<AgentResponseEvent>();
+        await foreach (var e in service.RunStreamingAsync("hỏi")) events.Add(e);
+
+        events.OfType<AgentTextChunkEvent>().Should().ContainSingle(c => c.Text == "trả lời");
+        events.OfType<ConversationNotSavedEvent>().Should().ContainSingle();
+        events.Last().Should().BeOfType<AgentTurnCompletedEvent>();
+    }
+
+    [Fact]
+    public async Task UserSwitchedWithoutReset_TurnIsRefused_AndNothingLeaks()
+    {
+        var user = new UserContext("accountant_user");
+        var model = new ScriptedChatClient([new TextContent("công nợ 5 triệu")], [new TextContent("lộ")]);
+        var service = Service(model, user);
+        await Say(service, "công nợ KH-001?");
+
+        user.SwitchUser("sales_user");
+
+        await service.Invoking(s => Say(s, "nhắc lại")).Should().ThrowAsync<InvalidOperationException>();
+        service.GetHistory().Should().BeEmpty();
+        (await service.ListConversationsAsync()).Should().BeEmpty();
+        model.ModelCalls.Should().Be(1);
+    }
+
+    private sealed class BrokenStore : IConversationStore
+    {
+        public Task SaveAsync(string owner, SavedConversation conversation, CancellationToken cancellationToken = default) => throw new IOException("đĩa đầy");
+        public Task<SavedConversation?> LoadAsync(string owner, string id, CancellationToken cancellationToken = default) => Task.FromResult<SavedConversation?>(null);
+        public Task<IReadOnlyList<ConversationSummary>> ListAsync(string owner, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ConversationSummary>>([]);
     }
 
     [Fact]

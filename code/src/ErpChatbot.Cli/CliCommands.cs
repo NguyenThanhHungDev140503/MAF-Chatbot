@@ -29,7 +29,7 @@ internal sealed class ResetCommand(IErpAgentService agentService) : ICliCommand
     public async Task<CliInputResult> ExecuteAsync(string[] args, CancellationToken cancellationToken)
     {
         await agentService.ResetSessionAsync();
-        Console.WriteLine("\n[HỆ THỐNG] Đã xoá lịch sử phiên chat. Agent đã bắt đầu một phiên mới.\n");
+        Console.WriteLine("\n[HỆ THỐNG] Đã bắt đầu hội thoại mới. Hội thoại cũ vẫn mở lại được bằng /load.\n");
         return CliInputResult.Handled;
     }
 }

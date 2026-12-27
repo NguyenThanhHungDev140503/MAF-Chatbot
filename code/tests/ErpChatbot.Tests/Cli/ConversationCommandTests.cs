@@ -23,7 +23,7 @@ public sealed class ConversationCommandTests : IDisposable
         var service = TestAgentFactory.Create(new ScriptedChatClient([new TextContent("chào bạn")]), new InMemoryErpDataService(), user, erp,
             new FileConversationStore(Options.Create(new ConversationOptions { Directory = _dir })));
         var handler = new CliCommandHandler(service, user, new LlmOptions(), erp.Value,
-            [new SaveConversationCommand(service), new LoadConversationCommand(service), new HistoryCommand(service)]);
+            [new LoadConversationCommand(service), new HistoryCommand(service)]);
 
         using var writer = new StringWriter();
         var original = Console.Out;
@@ -47,27 +47,26 @@ public sealed class ConversationCommandTests : IDisposable
     }
 
     [Fact]
-    public async Task Save_New_Load_BringsHistoryBack()
+    public async Task Chat_New_LoadByNumber_BringsHistoryBack_WithoutSaving()
     {
-        var output = await Run("xin chào", "/save ca1", "/new", "/history", "/load ca1", "/history");
+        var output = await Run("xin chào", "/new", "/history", "/load", "/load 1", "/history");
 
-        output.Should().ContainEquivalentOf("đã lưu").And.Contain("Chưa có lịch sử").And.ContainEquivalentOf("đã mở");
-        output[output.IndexOf("đã mở", StringComparison.OrdinalIgnoreCase)..].Should().Contain("xin chào").And.Contain("chào bạn");
+        output.Should().Contain("Chưa có lịch sử").And.Contain("1. xin chào").And.ContainEquivalentOf("đã mở");
+        output[output.IndexOf("đã mở", StringComparison.OrdinalIgnoreCase)..].Should().Contain("chào bạn");
     }
 
     [Fact]
-    public async Task MissingConversationAndUnsafeName_GetClearMessages()
+    public async Task LoadWithNothingSavedOrBadNumber_GetsClearMessages()
     {
-        var output = await Run("/load khong-co", "/save ../x", "/load a b");
-
-        output.Should().Contain("Không có hội thoại 'khong-co'").And.Contain("Tên chỉ gồm");
+        (await Run("/load")).Should().Contain("Chưa có hội thoại nào");
+        (await Run("xin chào", "/load 9", "/load abc", "/load 0")).Should().Contain("Không có hội thoại số");
     }
 
     [Fact]
-    public async Task Help_ListsConversationCommands()
+    public async Task Help_ListsLoadAndHistory_ButNoSave()
     {
         var output = await Run("/help");
 
-        output.Should().Contain("/save [tên]").And.Contain("/load [tên]").And.Contain("/history");
+        output.Should().Contain("/load [số]").And.Contain("/history").And.NotContain("/save");
     }
 }

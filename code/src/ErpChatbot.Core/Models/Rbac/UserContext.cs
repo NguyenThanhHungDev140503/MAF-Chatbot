@@ -11,7 +11,8 @@ public class UserContext : IUserContext
         {
             ErpPermissions.InventoryRead,
             ErpPermissions.OrdersRead,
-            ErpPermissions.PurchaseRequestCreate
+            ErpPermissions.PurchaseRequestCreate,
+            ErpPermissions.PurchaseRequestRead
         });
 
     private static readonly Role RoleAccountant = new(
@@ -32,7 +33,8 @@ public class UserContext : IUserContext
             ErpPermissions.InventoryRead,
             ErpPermissions.OrdersRead,
             ErpPermissions.DebtRead,
-            ErpPermissions.PurchaseRequestCreate
+            ErpPermissions.PurchaseRequestCreate,
+            ErpPermissions.PurchaseRequestRead
         });
 
     public static readonly IReadOnlyDictionary<string, User> MockUsers = new Dictionary<string, User>(StringComparer.OrdinalIgnoreCase)

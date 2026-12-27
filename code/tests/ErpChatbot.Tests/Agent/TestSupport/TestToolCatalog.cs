@@ -12,6 +12,7 @@ public static class TestToolCatalog
         new GetOrderStatusTool(erp),
         new GetCustomerDebtTool(erp),
         new CreatePurchaseRequestTool(erp),
+        new GetPurchaseRequestTool(erp),
     ];
 
     public static ToolCatalog Default(IErpDataService erp) => new(AllTools(erp));

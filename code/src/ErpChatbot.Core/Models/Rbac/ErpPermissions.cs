@@ -6,4 +6,5 @@ public static class ErpPermissions
     public const string OrdersRead = "Orders:Read";
     public const string DebtRead = "Debt:Read";
     public const string PurchaseRequestCreate = "PurchaseRequest:Create";
+    public const string PurchaseRequestRead = "PurchaseRequest:Read";
 }

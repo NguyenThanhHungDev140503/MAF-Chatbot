@@ -16,7 +16,7 @@ public class ErpToolsTests
         IErpDataService erpService = new InMemoryErpDataService();
         var tools = TestToolCatalog.Default(erpService).Tools;
 
-        tools.Should().HaveCount(5);
+        tools.Should().HaveCount(6);
 
         tools.Should().Contain(t => t.Name == "get_stock");
         tools.Should().Contain(t => t.Name == "get_order_status");

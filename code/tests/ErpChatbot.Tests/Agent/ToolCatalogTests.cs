@@ -68,7 +68,7 @@ public class ToolCatalogTests
     {
         var names = TestToolCatalog.AllTools(new InMemoryErpDataService()).Select(t => t.Function.Name);
 
-        names.Should().BeEquivalentTo(new[] { "get_stock", "list_low_stock", "get_order_status", "get_customer_debt", "create_purchase_request" });
+        names.Should().BeEquivalentTo(new[] { "get_stock", "list_low_stock", "get_order_status", "get_customer_debt", "create_purchase_request", "get_purchase_request" });
     }
 
     [Fact]

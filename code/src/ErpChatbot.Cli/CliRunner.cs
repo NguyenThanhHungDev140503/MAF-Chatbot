@@ -156,6 +156,11 @@ public class CliChatLoop
                         Console.Write("Trợ lý: ");
                         Console.ResetColor();
                         break;
+                    case ConversationNotSavedEvent:
+                        Console.ForegroundColor = ConsoleColor.Yellow;
+                        Console.WriteLine("\n[CẢNH BÁO] Chưa lưu được hội thoại. Câu trả lời vẫn đúng.");
+                        Console.ResetColor();
+                        break;
                     case AgentTurnCompletedEvent completed:
                         turnTokens = completed.InputTokens + completed.OutputTokens;
                         elapsedMs = completed.ElapsedMs;

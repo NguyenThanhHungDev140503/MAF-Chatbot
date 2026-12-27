@@ -20,3 +20,6 @@ public record AgentTurnCompletedEvent(
     long InputTokens,
     long OutputTokens,
     long ElapsedMs) : AgentResponseEvent;
+
+/// <summary>Câu trả lời vẫn đúng nhưng hội thoại chưa được lưu; lần lưu sau sẽ ghi lại toàn bộ.</summary>
+public record ConversationNotSavedEvent : AgentResponseEvent;

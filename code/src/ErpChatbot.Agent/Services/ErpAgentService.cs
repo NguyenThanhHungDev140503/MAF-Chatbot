@@ -6,6 +6,7 @@ using ErpChatbot.Core.Interfaces;
 using ErpChatbot.Core.Models;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
+using Microsoft.Extensions.Logging;
 
 namespace ErpChatbot.Agent.Services;
 
@@ -18,10 +19,13 @@ public class ErpAgentService : IErpAgentService
     private readonly SessionStats _stats = new();
 
     private AIAgent _agent;
-    private AgentSession? _session;
+    private Conversation? _conversation;
+    private readonly ILogger<ErpAgentService>? _logger;
 
-    public ErpAgentService(AgentPipeline pipeline, ApprovalGate approvals, IConversationStore conversations, IUserContext userContext)
+    public ErpAgentService(AgentPipeline pipeline, ApprovalGate approvals, IConversationStore conversations, IUserContext userContext,
+        ILogger<ErpAgentService>? logger = null)
     {
+        _logger = logger;
         _pipeline = pipeline;
         _approvals = approvals;
         _conversations = conversations;
@@ -40,7 +44,15 @@ public class ErpAgentService : IErpAgentService
             yield break;
         }
 
-        _session ??= await _agent.CreateSessionAsync(cancellationToken);
+        _conversation ??= new Conversation(_agent, await _agent.CreateSessionAsync(cancellationToken), CurrentOwner, Guid.NewGuid().ToString("N"));
+        var conversation = _conversation;
+        if (conversation.Owner != CurrentOwner)
+        {
+            throw new InvalidOperationException("Đã đổi người dùng: hãy bắt đầu hội thoại mới trước khi hỏi tiếp.");
+        }
+
+        conversation.NameAfter(userPrompt);
+        var session = conversation.Session;
 
         long turnInputTokens = 0;
         long turnOutputTokens = 0;
@@ -58,50 +70,77 @@ public class ErpAgentService : IErpAgentService
 
             var responseStream = currentInput switch
             {
-                string text => _agent.RunStreamingAsync(text, _session, options: null, cancellationToken: cancellationToken),
-                ChatMessage chatMsg => _agent.RunStreamingAsync([chatMsg], _session, options: null, cancellationToken: cancellationToken),
+                string text => _agent.RunStreamingAsync(text, session, options: null, cancellationToken: cancellationToken),
+                ChatMessage chatMsg => _agent.RunStreamingAsync([chatMsg], session, options: null, cancellationToken: cancellationToken),
                 _ => throw new InvalidOperationException($"Input type không được hỗ trợ: {currentInput.GetType()}")
             };
 
             List<ToolApprovalRequestContent> pendingApprovalRequests = [];
 
-            await foreach (var update in responseStream.WithCancellation(cancellationToken))
+            var seenResults = new Dictionary<string, FunctionResultContent>();
+            var finished = false;
+            try
             {
-                if (!string.IsNullOrEmpty(update.Text))
+                await foreach (var update in responseStream.WithCancellation(cancellationToken))
                 {
-                    yield return new AgentTextChunkEvent(update.Text);
-                }
-
-                if (update.Contents != null)
-                {
-                    foreach (var content in update.Contents)
+                    if (!string.IsNullOrEmpty(update.Text))
                     {
-                        if (content is UsageContent usageContent && usageContent.Details != null)
+                        yield return new AgentTextChunkEvent(update.Text);
+                    }
+
+                    if (update.Contents != null)
+                    {
+                        foreach (var content in update.Contents)
                         {
-                            turnInputTokens += usageContent.Details.InputTokenCount ?? 0;
-                            turnOutputTokens += usageContent.Details.OutputTokenCount ?? 0;
-                        }
-                        else if (content is ToolApprovalRequestContent approvalReq)
-                        {
-                            pendingApprovalRequests.Add(approvalReq);
-                        }
-                        else if (content is FunctionCallContent fc)
-                        {
-                            calls[fc.CallId] = (fc.Name, SummarizeArgs(fc.Arguments), Stopwatch.GetTimestamp());
-                        }
-                        else if (content is FunctionResultContent fr && !approvalTurn.RejectedCallIds.Remove(fr.CallId))
-                        {
-                            var hasCall = calls.TryGetValue(fr.CallId, out var call);
-                            // Tuyệt đối không dùng fr.Exception.Message / chuỗi Result của lỗi: có thể chứa SQL.
-                            yield return new AgentToolExecutionEvent(
-                                hasCall ? call.Name : "unknown_tool",
-                                hasCall ? call.Args : "",
-                                hasCall ? (long)Stopwatch.GetElapsedTime(call.StartTs).TotalMilliseconds : 0,
-                                fr.Exception == null && fr.Result is not ToolSecurityError,
-                                fr.Result is ToolSecurityError se ? se.Message : (fr.Exception != null ? ErrorSanitizerGuard.ToolFailedMessage : null));
+                            if (content is FunctionResultContent seen)
+                            {
+                                seenResults[seen.CallId] = seen;
+                            }
+
+                            if (content is UsageContent usageContent && usageContent.Details != null)
+                            {
+                                turnInputTokens += usageContent.Details.InputTokenCount ?? 0;
+                                turnOutputTokens += usageContent.Details.OutputTokenCount ?? 0;
+                            }
+                            else if (content is ToolApprovalRequestContent approvalReq)
+                            {
+                                pendingApprovalRequests.Add(approvalReq);
+                            }
+                            else if (content is FunctionCallContent fc)
+                            {
+                                calls[fc.CallId] = (fc.Name, SummarizeArgs(fc.Arguments), Stopwatch.GetTimestamp());
+                            }
+                            else if (content is FunctionResultContent fr && !approvalTurn.RejectedCallIds.Remove(fr.CallId))
+                            {
+                                var hasCall = calls.TryGetValue(fr.CallId, out var call);
+                                // Tuyệt đối không dùng fr.Exception.Message / chuỗi Result của lỗi: có thể chứa SQL.
+                                yield return new AgentToolExecutionEvent(
+                                    hasCall ? call.Name : "unknown_tool",
+                                    hasCall ? call.Args : "",
+                                    hasCall ? (long)Stopwatch.GetElapsedTime(call.StartTs).TotalMilliseconds : 0,
+                                    fr.Exception == null && fr.Result is not ToolSecurityError,
+                                    fr.Result is ToolSecurityError se ? se.Message : (fr.Exception != null ? ErrorSanitizerGuard.ToolFailedMessage : null));
+                            }
                         }
                     }
                 }
+
+                finished = true;
+            }
+            finally
+            {
+                // Ctrl+C, mất mạng, hoặc người gọi ngừng đọc stream đều đi qua đây.
+                if (!finished && currentInput is ChatMessage approvalAnswers)
+                {
+                    conversation.RecordInterruptedApproval(approvalAnswers, seenResults);
+                    await TrySaveAsync(conversation);   // không ném lỗi, để không che lỗi gốc
+                }
+            }
+
+            // Vòng chạy xong là lúc MAF đổi lịch sử: lưu ngay.
+            if (!await TrySaveAsync(conversation))
+            {
+                yield return new ConversationNotSavedEvent();
             }
 
             if (pendingApprovalRequests.Count == 0)
@@ -126,53 +165,50 @@ public class ErpAgentService : IErpAgentService
     internal static string SummarizeArgs(IDictionary<string, object?>? args)
         => args == null || args.Count == 0 ? "" : string.Join(", ", args.Select(a => $"{a.Key}={a.Value}"));
 
-    public async Task ResetSessionAsync()
+    public Task ResetSessionAsync()
     {
         _agent = _pipeline.Build();
-        _session = await _agent.CreateSessionAsync();
+        _conversation = null;   // hội thoại mới được tạo ở lượt chat đầu tiên
+        return Task.CompletedTask;
     }
 
-    public async Task SaveConversationAsync(string name, CancellationToken cancellationToken = default)
-    {
-        _session ??= await _agent.CreateSessionAsync(cancellationToken);
-        JsonElement state = await _agent.SerializeSessionAsync(_session, cancellationToken: cancellationToken);
-        await _conversations.SaveAsync(_userContext.CurrentUser.Username, name, state.GetRawText(), cancellationToken);
-    }
+    public Task<IReadOnlyList<ConversationSummary>> ListConversationsAsync(CancellationToken cancellationToken = default) =>
+        _conversations.ListAsync(CurrentOwner, cancellationToken);
 
-    public async Task<bool> LoadConversationAsync(string name, CancellationToken cancellationToken = default)
+    public async Task<bool> OpenConversationAsync(string id, CancellationToken cancellationToken = default)
     {
-        var saved = await _conversations.LoadAsync(_userContext.CurrentUser.Username, name, cancellationToken);
+        var owner = CurrentOwner;
+        var saved = await _conversations.LoadAsync(owner, id, cancellationToken);
         if (saved is null)
         {
             return false;
         }
 
-        using var document = JsonDocument.Parse(saved);
-        _session = await _agent.DeserializeSessionAsync(document.RootElement, cancellationToken: cancellationToken);
+        using var document = JsonDocument.Parse(saved.State);
+        var session = await _agent.DeserializeSessionAsync(document.RootElement, cancellationToken: cancellationToken);
+        _conversation = new Conversation(_agent, session, owner, id, saved.Title);
         return true;
     }
 
-    public IReadOnlyList<HistoryEntry> GetHistory()
-    {
-        if (_session is null || !_session.TryGetInMemoryChatHistory(out var messages))
-        {
-            return [];
-        }
-
-        // Bỏ tin "tool": kết quả thô có thể chứa dữ liệu hoặc lỗi không dành cho người xem.
-        return messages
-            .Where(m => m.Role != ChatRole.Tool)
-            .Select(m => new HistoryEntry(m.Role.Value, string.Join(" ", m.Contents.Select(Describe).Where(t => t.Length > 0))))
-            .Where(entry => entry.Text.Length > 0)
-            .ToList();
-    }
-
-    private static string Describe(AIContent content) => content switch
-    {
-        TextContent text => text.Text,
-        FunctionCallContent call => $"[gọi {call.Name}]",
-        _ => "",
-    };
+    public IReadOnlyList<HistoryEntry> GetHistory() =>
+        _conversation is { } conversation && conversation.Owner == CurrentOwner ? conversation.History : [];
 
     public SessionStats GetStats() => _stats;
+
+    // Không dùng CancellationToken của lượt: bấm Ctrl+C không được làm hỏng việc lưu. Lỗi lưu không làm mất câu trả lời.
+    private async Task<bool> TrySaveAsync(Conversation conversation)
+    {
+        try
+        {
+            await conversation.SaveAsync(_conversations, CancellationToken.None);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Không lưu được hội thoại");
+            return false;
+        }
+    }
+
+    private string CurrentOwner => _userContext.CurrentUser.Username;
 }

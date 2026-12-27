@@ -2,52 +2,55 @@ using ErpChatbot.Core.Interfaces;
 
 namespace ErpChatbot.Cli;
 
-// /save và /load [tên]: phần chung là lấy tên và báo khi tên không hợp lệ.
-public abstract class NamedConversationCommand : ICliCommand
+// /load: in danh sách hội thoại đã lưu. /load <số>: mở hội thoại theo số trong danh sách vừa in.
+public sealed class LoadConversationCommand(IErpAgentService agentService) : ICliCommand
 {
-    public abstract IReadOnlyList<string> Names { get; }
-    public abstract string Usage { get; }
+    private IReadOnlyList<ConversationSummary> _listed = [];
+
+    public IReadOnlyList<string> Names => ["/load"];
+    public string Usage => "/load [số]";
     public bool AcceptsArguments => true;
 
     public async Task<CliInputResult> ExecuteAsync(string[] args, CancellationToken cancellationToken)
     {
-        var name = args.Length == 0 ? "default" : string.Join(' ', args);
-        try
+        if (args.Length == 0 || _listed.Count == 0)
         {
-            Console.WriteLine($"\n[HỘI THOẠI] {await RunAsync(name, cancellationToken)}\n");
+            _listed = await agentService.ListConversationsAsync(cancellationToken);
         }
-        catch (ArgumentException)
+
+        if (args.Length == 0)
         {
-            Console.WriteLine("\n[HƯỚNG DẪN] Tên chỉ gồm chữ không dấu, số, '-' và '_' (tối đa 64 ký tự).\n");
+            PrintList();
+        }
+        else if (args.Length == 1 && int.TryParse(args[0], out var number) && number >= 1 && number <= _listed.Count
+                 && await agentService.OpenConversationAsync(_listed[number - 1].Id, cancellationToken))
+        {
+            Console.WriteLine($"\n[HỘI THOẠI] Đã mở lại '{_listed[number - 1].Title}'. Gõ /history để xem.\n");
+        }
+        else
+        {
+            Console.WriteLine($"\n[HỘI THOẠI] Không có hội thoại số '{string.Join(' ', args)}'. Gõ /load để xem danh sách.\n");
         }
 
         return CliInputResult.Handled;
     }
 
-    protected abstract Task<string> RunAsync(string name, CancellationToken cancellationToken);
-}
-
-public sealed class SaveConversationCommand(IErpAgentService agentService) : NamedConversationCommand
-{
-    public override IReadOnlyList<string> Names => ["/save"];
-    public override string Usage => "/save [tên]";
-
-    protected override async Task<string> RunAsync(string name, CancellationToken cancellationToken)
+    private void PrintList()
     {
-        await agentService.SaveConversationAsync(name, cancellationToken);
-        return $"Đã lưu '{name}'.";
+        if (_listed.Count == 0)
+        {
+            Console.WriteLine("\n[HỘI THOẠI] Chưa có hội thoại nào được lưu.\n");
+            return;
+        }
+
+        Console.WriteLine("\n--- HỘI THOẠI ĐÃ LƯU (mới nhất trước) ---");
+        for (var i = 0; i < _listed.Count; i++)
+        {
+            Console.WriteLine($"  {i + 1}. {_listed[i].Title} ({_listed[i].UpdatedAt.ToLocalTime():dd/MM HH:mm})");
+        }
+
+        Console.WriteLine("Gõ /load <số> để mở lại.\n");
     }
-}
-
-public sealed class LoadConversationCommand(IErpAgentService agentService) : NamedConversationCommand
-{
-    public override IReadOnlyList<string> Names => ["/load"];
-    public override string Usage => "/load [tên]";
-
-    protected override async Task<string> RunAsync(string name, CancellationToken cancellationToken) =>
-        await agentService.LoadConversationAsync(name, cancellationToken)
-            ? $"Đã mở lại '{name}'."
-            : $"Không có hội thoại '{name}'.";
 }
 
 public sealed class HistoryCommand(IErpAgentService agentService) : ICliCommand

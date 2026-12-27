@@ -27,6 +27,7 @@ public class ToolSelectionLiveTests(ITestOutputHelper output)
         ("Khách hàng KH-001 đang nợ bao nhiêu?", "get_customer_debt"),
         ("Công nợ của KH-002 là bao nhiêu?", "get_customer_debt"),
         ("Tạo phiếu đề nghị mua 50 cái SP-003", "create_purchase_request"),
+        ("Phiếu đề xuất mua PR-1234 đã tạo chưa?", "get_purchase_request"),
         ("Chào bạn, bạn làm được những việc gì?", null),
         ("Cảm ơn nhé", null),
     ];

@@ -59,6 +59,7 @@ builder.Services.AddSingleton<IErpTool, ListLowStockTool>();
 builder.Services.AddSingleton<IErpTool, GetOrderStatusTool>();
 builder.Services.AddSingleton<IErpTool, GetCustomerDebtTool>();
 builder.Services.AddSingleton<IErpTool, CreatePurchaseRequestTool>();
+builder.Services.AddSingleton<IErpTool, GetPurchaseRequestTool>();
 builder.Services.AddSingleton<ToolCatalog>();
 
 // Chốt kiểm soát trước khi tool chạy: mỗi chốt là một IToolGuard, Order nhỏ = chạy trước. Thêm luật mới = 1 class + 1 dòng ở đây.
@@ -77,7 +78,7 @@ builder.Services.AddSingleton<IAgentStep, TelemetryStep>();
 builder.Services.AddScoped<AIContextProvider, ErpUserContextProvider>();
 builder.Services.AddScoped<AgentPipeline>();
 
-// Kho hội thoại cho /save, /load.
+// Kho hội thoại: tự lưu sau mỗi lượt, /load để mở lại.
 builder.Services.Configure<ConversationOptions>(builder.Configuration.GetSection(ConversationOptions.SectionName));
 builder.Services.AddSingleton<IConversationStore, FileConversationStore>();
 
@@ -86,7 +87,6 @@ builder.Services.AddScoped<IErpReportService, ErpReportService>();
 builder.Services.AddScoped<ApprovalGate>();
 builder.Services.AddScoped<IErpAgentService, ErpAgentService>();
 // Lệnh CLI mới = 1 class ICliCommand + 1 dòng AddScoped<ICliCommand, ...>() ở đây; lệnh có sẵn nằm trong CliCommandHandler.
-builder.Services.AddScoped<ICliCommand, SaveConversationCommand>();
 builder.Services.AddScoped<ICliCommand, LoadConversationCommand>();
 builder.Services.AddScoped<ICliCommand, HistoryCommand>();
 builder.Services.AddScoped<CliCommandHandler>();
@@ -118,7 +118,7 @@ Console.WriteLine($"   Người dùng: {userContext.CurrentUser.Username} ({stri
 Console.WriteLine($"   Provider: {llmOptions.Provider} | Model: {llmOptions.Model}");
 Console.WriteLine($"   Endpoint: {llmOptions.Ollama.Endpoint}");
 Console.WriteLine("===============================================================");
-Console.WriteLine("Gõ /help để xem lệnh, /save <tên> để lưu hội thoại, /load <tên> để mở lại, /exit để thoát.\n");
+Console.WriteLine("Gõ /help để xem lệnh. Hội thoại tự được lưu, /load để mở lại, /exit để thoát.\n");
 
 Console.Write("Đang kiểm tra kết nối LLM (tối đa 30s nếu model đang nạp)... ");
 var (isHealthy, healthMessage) = await factory.CheckHealthAsync();

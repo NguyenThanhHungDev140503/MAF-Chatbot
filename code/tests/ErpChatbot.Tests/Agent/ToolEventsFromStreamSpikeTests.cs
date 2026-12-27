@@ -45,6 +45,8 @@ public class ToolEventsFromStreamSpikeTests
         public Task<CustomerDebtInfo> GetCustomerDebtAsync(string customerCode, CancellationToken ct = default)
             => _inner.GetCustomerDebtAsync(customerCode, ct);
 
+        public Task<PurchaseRequestResult> GetPurchaseRequestAsync(string requestCode, CancellationToken ct = default) => throw new NotSupportedException();
+
         public Task<PurchaseRequestResult> CreatePurchaseRequestAsync(string productCode, int quantity, CancellationToken ct = default)
             => _inner.CreatePurchaseRequestAsync(productCode, quantity, ct);
     }
@@ -67,6 +69,8 @@ public class ToolEventsFromStreamSpikeTests
 
         public Task<CustomerDebtInfo> GetCustomerDebtAsync(string customerCode, CancellationToken ct = default)
             => _inner.GetCustomerDebtAsync(customerCode, ct);
+
+        public Task<PurchaseRequestResult> GetPurchaseRequestAsync(string requestCode, CancellationToken ct = default) => throw new NotSupportedException();
 
         public Task<PurchaseRequestResult> CreatePurchaseRequestAsync(string productCode, int quantity, CancellationToken ct = default)
         {

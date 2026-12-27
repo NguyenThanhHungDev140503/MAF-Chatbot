@@ -69,6 +69,14 @@ public class InMemoryErpDataService : IErpDataService
         return Task.FromResult(new CustomerDebtInfo(code, d.Name, d.Debt, d.Currency, d.DueDate));
     }
 
+    // shortcut: ERP giả chỉ giữ phiếu trong bộ nhớ, tắt chương trình là mất; ERP thật sẽ tra database.
+    public Task<PurchaseRequestResult> GetPurchaseRequestAsync(string requestCode, CancellationToken ct = default)
+    {
+        string code = requestCode.Trim().ToUpperInvariant();
+        return Task.FromResult(_purchaseRequests.FirstOrDefault(r => r.RequestId == code)
+            ?? new PurchaseRequestResult(code, "", 0, "Không tìm thấy"));
+    }
+
     public Task<PurchaseRequestResult> CreatePurchaseRequestAsync(string productCode, int quantity, CancellationToken ct = default)
     {
         if (quantity <= 0)
@@ -77,7 +85,7 @@ public class InMemoryErpDataService : IErpDataService
         }
 
         string id = $"PR-{Random.Shared.Next(1000, 9999)}";
-        var result = new PurchaseRequestResult(id, productCode.Trim().ToUpperInvariant(), quantity, "Chờ phê duyệt của trưởng phòng mua hàng");
+        var result = new PurchaseRequestResult(id, productCode.Trim().ToUpperInvariant(), quantity, "Chờ phê duyệt của trưởng phòng mua hàng (phiếu đã tạo thành công)");
         _purchaseRequests.Add(result);
         return Task.FromResult(result);
     }

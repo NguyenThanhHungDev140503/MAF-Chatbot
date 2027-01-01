@@ -126,7 +126,7 @@ public class StructuredOutputGuardTests
     public async Task ToolFailure_NeverLeaksInternalDetailIntoFeedbackOrError()
     {
         FunctionCallContent Call(string id) =>
-            new(id, "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-001" });
+            new(id, "get_stock", new Dictionary<string, object?> { ["item"] = "SP-001" });
         var client = new ScriptedChatClient([Call("c1")], [Call("c2")], [Call("c3")], [Call("c4")], [new TextContent("không phải json")]);
         var agent = TestToolGuards.Pipeline(
             client,

@@ -32,10 +32,10 @@ public class AgentPipelineTests
     private sealed class FakeStockTool(Action onCall) : IErpTool
     {
         public AIFunction Function { get; } = AIFunctionFactory.Create(
-            (string productCode) =>
+            (string item) =>
             {
                 onCall();
-                return $"tồn {productCode}: 1";
+                return $"tồn {item}: 1";
             },
             name: "get_stock");
 
@@ -66,7 +66,7 @@ public class AgentPipelineTests
     {
         int calls = 0;
         var turns = Enumerable.Range(0, 8)
-            .Select(i => (AIContent[])[new FunctionCallContent($"c{i}", "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-001" })])
+            .Select(i => (AIContent[])[new FunctionCallContent($"c{i}", "get_stock", new Dictionary<string, object?> { ["item"] = "SP-001" })])
             .ToArray();
         var client = new ScriptedChatClient(turns);
         var pipeline = TestToolGuards.Pipeline(
@@ -88,7 +88,7 @@ public class AgentPipelineTests
         // Chứng minh chính lớp RBAC (FunctionInvoker của pipeline) chặn: user không có quyền thì tool không bao giờ chạy.
         int calls = 0;
         var client = new ScriptedChatClient(
-            [new FunctionCallContent("c1", "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-001" })],
+            [new FunctionCallContent("c1", "get_stock", new Dictionary<string, object?> { ["item"] = "SP-001" })],
             [new TextContent("không có quyền")]);
         var pipeline = TestToolGuards.Pipeline(
             client,

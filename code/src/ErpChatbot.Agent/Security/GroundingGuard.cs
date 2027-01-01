@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using ErpChatbot.Agent.Tools;
 using Microsoft.Extensions.AI;
 
@@ -11,19 +12,38 @@ public sealed class GroundingGuard(ToolCatalog catalog) : IToolGuard
 
     public ValueTask<object?> InvokeAsync(FunctionInvocationContext ctx, Func<ValueTask<object?>> next, CancellationToken ct)
     {
-        foreach (var argName in catalog.Find(ctx.Function.Name)?.GroundedArguments ?? [])
+        var tool = catalog.Find(ctx.Function.Name);
+        foreach (var argName in tool?.GroundedArguments ?? [])
         {
-            var value = ctx.Arguments.TryGetValue(argName, out var raw) ? raw?.ToString()?.Trim() : null;
+            var value = Value(ctx, argName);
             if (string.IsNullOrEmpty(value) || !AppearsInConversation(value, ctx.Messages))
             {
-                return ValueTask.FromResult<object?>(new ToolSecurityError(
-                    "ArgumentNotInRequest",
-                    $"Giá trị '{value}' của tham số '{argName}' không có trong câu hỏi của người dùng. Không tự đoán: hãy hỏi lại người dùng mã chính xác, hoặc trả lời thẳng nếu không cần tra cứu."));
+                return Reject(argName);
+            }
+        }
+
+        foreach (var argName in tool?.NameOrCodeArguments ?? [])
+        {
+            var value = Value(ctx, argName);
+            if (value is not null && LooksLikeCode.IsMatch(value) && !AppearsInConversation(value, ctx.Messages))
+            {
+                return Reject(argName);
             }
         }
 
         return next();
     }
+
+    private static readonly Regex LooksLikeCode = new(@"^[A-Za-z]{2}-\d+$", RegexOptions.Compiled);
+
+    private static string? Value(FunctionInvocationContext ctx, string argName) =>
+        ctx.Arguments.TryGetValue(argName, out var raw) ? raw?.ToString()?.Trim() : null;
+
+    // Không chép giá trị model đưa vào: câu này nằm lại trong lịch sử và sẽ bị coi là "mã đã xuất hiện".
+    private static ValueTask<object?> Reject(string argName) =>
+        ValueTask.FromResult<object?>(new ToolSecurityError(
+            "ArgumentNotInRequest",
+            $"Giá trị của tham số '{argName}' không có trong câu hỏi của người dùng. Không tự đoán: hãy hỏi lại người dùng mã chính xác, hoặc trả lời thẳng nếu không cần tra cứu."));
 
     private static bool AppearsInConversation(string value, IList<ChatMessage> messages) =>
         messages.Any(m =>

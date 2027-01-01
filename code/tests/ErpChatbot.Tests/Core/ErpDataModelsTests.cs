@@ -12,8 +12,8 @@ public class ErpDataModelsTests
         stock.ProductCode.Should().Be("SP-001");
         stock.Quantity.Should().Be(124);
 
-        var order = new OrderStatusInfo("DH-1001", "Công ty An Phát", "Đang giao", "2026-10-23");
-        order.Status.Should().Be("Đang giao");
+        var order = new OrderInfo("DH-1001", "Công ty An Phát", new(2026, 10, 20), null, OrderStatus.Shipping, 1m);
+        order.Status.Should().Be(OrderStatus.Shipping);
 
         var debt = new CustomerDebtInfo("KH-001", "Công ty TNHH Ánh Dương", 45000000m, "VND", "2026-11-15");
         debt.DebtAmount.Should().Be(45000000m);

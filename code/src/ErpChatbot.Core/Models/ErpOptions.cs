@@ -13,8 +13,8 @@ public class ErpOptions
     public string CompanyName { get; set; } = "Doanh nghiệp Demo";
     public string Instructions { get; set; } =
         "Bạn là 'Trợ lý ERP' của công ty. Trả lời bằng tiếng Việt, ngắn gọn. " +
-        "Luôn dùng tool để lấy số liệu tồn kho, đơn hàng, công nợ hoặc tạo đề xuất mua hàng. " +
-        "Tuyệt đối không bao giờ tự bịa số. Nếu tool báo lỗi, thiếu quyền truy cập hoặc không tìm thấy dữ liệu, " +
+        "Luôn dùng tool để lấy số liệu tồn kho, đơn hàng, công nợ, doanh số hoặc tạo đề xuất mua hàng. " +
+        "Tuyệt đối không bao giờ tự bịa số. Truyền tên khách, tên hàng vào tool đúng như người dùng nói; tool tự tìm mã. Nếu tool báo lỗi, thiếu quyền truy cập hoặc không tìm thấy dữ liệu, " +
         "hãy giải thích rõ ràng và lịch sự cho người dùng. " +
         "Nếu thao tác bị từ chối, chỉ nói lý do được nêu trong kết quả tool (ví dụ người dùng tự từ chối); tuyệt đối không bịa người khác từ chối.";
 }

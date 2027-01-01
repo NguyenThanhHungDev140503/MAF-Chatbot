@@ -107,17 +107,17 @@ public class ToolGuardChainTests
     [Theory]
     [InlineData("sales_user", "get_stock", true)]
     [InlineData("sales_user", "list_low_stock", true)]
-    [InlineData("sales_user", "get_order_status", true)]
+    [InlineData("sales_user", "get_order", true)]
     [InlineData("sales_user", "get_customer_debt", false)]
     [InlineData("sales_user", "create_purchase_request", true)]
     [InlineData("accountant_user", "get_stock", true)]
     [InlineData("accountant_user", "list_low_stock", true)]
-    [InlineData("accountant_user", "get_order_status", true)]
+    [InlineData("accountant_user", "get_order", true)]
     [InlineData("accountant_user", "get_customer_debt", true)]
     [InlineData("accountant_user", "create_purchase_request", false)]
     [InlineData("admin_user", "get_stock", true)]
     [InlineData("admin_user", "list_low_stock", true)]
-    [InlineData("admin_user", "get_order_status", true)]
+    [InlineData("admin_user", "get_order", true)]
     [InlineData("admin_user", "get_customer_debt", true)]
     [InlineData("admin_user", "create_purchase_request", true)]
     public async Task TC01_Invoker_PermissionMatrix_AllowsOrDeniesPerRole(string username, string toolName, bool allowed)
@@ -141,14 +141,14 @@ public class ToolGuardChainTests
         }
     }
 
-    private static async Task<object?> InvokeGetStock(string? arg, params ChatMessage[] messages)
+    private static async Task<object?> InvokeGetOrder(string? arg, params ChatMessage[] messages)
     {
         var invoker = TestToolGuards.CreateInvoker(new UserContext("sales_user"), TestToolCatalog.Default(new InMemoryErpDataService()));
-        var func = AIFunctionFactory.Create(() => "ok", name: "get_stock");
+        var func = AIFunctionFactory.Create(() => "ok", name: "get_order");
         var ctx = new FunctionInvocationContext
         {
             Function = func,
-            Arguments = new AIFunctionArguments { ["productCode"] = arg },
+            Arguments = new AIFunctionArguments { ["orderCode"] = arg },
             Messages = messages,
         };
         return await invoker(ctx, CancellationToken.None);
@@ -158,7 +158,7 @@ public class ToolGuardChainTests
     public async Task Grounding_CodeNotInUserText_IsRejected_ToolNeverRuns()
     {
         // Khách chỉ chào (bằng ngôn ngữ nào cũng được), model tự bịa SP-001.
-        var result = await InvokeGetStock("SP-001", new ChatMessage(ChatRole.User, "Hello there!"));
+        var result = await InvokeGetOrder("DH-1001", new ChatMessage(ChatRole.User, "Hello there!"));
 
         result.Should().BeOfType<ToolSecurityError>().Which.Error.Should().Be("ArgumentNotInRequest");
     }
@@ -168,7 +168,7 @@ public class ToolGuardChainTests
     [InlineData("")]
     public async Task Grounding_EmptyCode_IsRejected(string? arg)
     {
-        var result = await InvokeGetStock(arg, new ChatMessage(ChatRole.User, "Tồn kho SP-001?"));
+        var result = await InvokeGetOrder(arg, new ChatMessage(ChatRole.User, "Đơn DH-1001?"));
 
         result.Should().BeOfType<ToolSecurityError>();
     }
@@ -176,7 +176,7 @@ public class ToolGuardChainTests
     [Fact]
     public async Task Grounding_CodeInUserTextIgnoringCase_Runs()
     {
-        var result = await InvokeGetStock("SP-001", new ChatMessage(ChatRole.User, "còn bao nhiêu sp-001?"));
+        var result = await InvokeGetOrder("DH-1001", new ChatMessage(ChatRole.User, "còn bao nhiêu dh-1001?"));
 
         result?.ToString().Should().Be("ok");
     }
@@ -185,18 +185,30 @@ public class ToolGuardChainTests
     public async Task Grounding_CodeFromEarlierToolResult_Runs()
     {
         // Chuỗi tool: tool trước trả mã, tool sau dùng mã đó dù người dùng chưa gõ.
-        var toolResult = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c1", "đơn DH-1001 mua SP-004")]);
+        var toolResult = new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c1", "khách đặt đơn DH-1002")]);
 
-        var result = await InvokeGetStock("SP-004", new ChatMessage(ChatRole.User, "Đơn DH-1001 gồm gì?"), toolResult);
+        var result = await InvokeGetOrder("DH-1002", new ChatMessage(ChatRole.User, "Khách An Phát đặt gì?"), toolResult);
 
         result?.ToString().Should().Be("ok");
+    }
+
+    [Fact]
+    public async Task Grounding_ErrorMessageIsNotEvidence_SecondAttemptStillRejected()
+    {
+        var question = new ChatMessage(ChatRole.User, "Hàng còn không?");
+        var first = await InvokeGetOrder("DH-1003", question);
+
+        // Model gọi lại đúng mã bịa: câu báo lỗi lần trước nằm trong lịch sử không được tính là bằng chứng.
+        var second = await InvokeGetOrder("DH-1003", question, new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c1", first)]));
+
+        second.Should().BeOfType<ToolSecurityError>();
     }
 
     [Fact]
     public async Task Grounding_CodeOnlyInAssistantText_IsRejected()
     {
         // Lời của chính model không được dùng làm bằng chứng.
-        var result = await InvokeGetStock("SP-001",
+        var result = await InvokeGetOrder("DH-1001",
             new ChatMessage(ChatRole.User, "Chào"),
             new ChatMessage(ChatRole.Assistant, "Bạn muốn xem SP-001 không?"));
 
@@ -280,8 +292,8 @@ public class ToolGuardChainTests
     private static FunctionInvocationContext GroundedCtx(AIFunction func) => new()
     {
         Function = func,
-        Arguments = new AIFunctionArguments { ["productCode"] = "SP-001", ["orderCode"] = "SP-001", ["customerCode"] = "SP-001" },
-        Messages = [new ChatMessage(ChatRole.User, "Xem SP-001")],
+        Arguments = new AIFunctionArguments { ["productCode"] = "DH-1001", ["orderCode"] = "DH-1001", ["customerCode"] = "DH-1001" },
+        Messages = [new ChatMessage(ChatRole.User, "Xem DH-1001")],
     };
 
     private static string ThrowFor(Exception ex) => throw ex;

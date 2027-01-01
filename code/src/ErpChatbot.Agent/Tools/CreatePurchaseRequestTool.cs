@@ -5,7 +5,7 @@ using Microsoft.Extensions.AI;
 
 namespace ErpChatbot.Agent.Tools;
 
-public sealed class CreatePurchaseRequestTool(IErpDataService erp) : IErpTool
+public sealed class CreatePurchaseRequestTool(IPurchaseRequestService purchases) : IErpTool
 {
     public AIFunction Function { get; } = AIFunctionFactory.Create(
         [Description("Tạo phiếu đề xuất mua hàng (Purchase Request) mới trong ERP. Thao tác này là thao tác GHI dữ liệu.")]
@@ -13,7 +13,7 @@ public sealed class CreatePurchaseRequestTool(IErpDataService erp) : IErpTool
             [Description("Mã sản phẩm cần mua, dạng SP-xxx")] string productCode,
             [Description("Số lượng cần mua (số nguyên dương > 0)")] int quantity,
             CancellationToken ct) =>
-            await erp.CreatePurchaseRequestAsync(productCode, quantity, ct),
+            await purchases.CreatePurchaseRequestAsync(productCode, quantity, ct),
         name: "create_purchase_request");
 
     public string Permission => ErpPermissions.PurchaseRequestCreate;

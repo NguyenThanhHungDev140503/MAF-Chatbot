@@ -68,7 +68,7 @@ public class CliCommandHandlerTests
             {
                 var callUpdate = new ChatResponseUpdate();
                 callUpdate.Contents.Add(new FunctionCallContent("c1", "get_customer_debt",
-                    new Dictionary<string, object?> { ["customerCode"] = "KH-002" }));
+                    new Dictionary<string, object?> { ["customer"] = "KH-002" }));
                 yield return callUpdate;
             }
             else

@@ -11,7 +11,8 @@ public static class TestAgentFactory
 {
     // Dựng service y như composition root nhưng không có bước middleware nào (steps rỗng).
     // Không truyền store thì dùng thư mục tạm; thư mục chỉ được tạo khi test thật sự lưu.
-    public static ErpAgentService Create(IChatClient chat, IErpDataService erp, IUserContext user, IOptions<ErpOptions> opts, IConversationStore? store = null)
+    public static ErpAgentService Create<TErp>(IChatClient chat, TErp erp, IUserContext user, IOptions<ErpOptions> opts, IConversationStore? store = null)
+        where TErp : IInventoryReader, IOrderReader, ICustomerReader, IPurchaseRequestService
     {
         var catalog = TestToolCatalog.Default(erp);
         var pipeline = TestToolGuards.Pipeline(chat, catalog, user, [], opts);

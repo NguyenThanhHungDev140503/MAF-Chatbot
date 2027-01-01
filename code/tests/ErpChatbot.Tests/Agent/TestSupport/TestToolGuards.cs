@@ -18,6 +18,7 @@ public static class TestToolGuards
         new PermissionGuard(user, catalog),
         new GroundingGuard(catalog),
         new ErrorSanitizerGuard(logger),
+        new ErpFailureGuard(),
     ];
 
     public static Func<FunctionInvocationContext, CancellationToken, ValueTask<object?>> CreateInvoker(

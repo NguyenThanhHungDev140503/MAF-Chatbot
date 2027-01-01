@@ -29,58 +29,26 @@ public class ToolEventsFromStreamSpikeTests
     private sealed record RunResult(List<Observed> Items, Exception? Thrown, int ModelCalls);
 
     // Decorator: get_stock ném exception chứa SQL (mô phỏng lỗi ERP thật), các hàm khác đi qua InMemory.
-    private sealed class ThrowingErpDataService : IErpDataService
+    private sealed class ThrowingErpDataService : DelegatingErp
     {
-        private readonly IErpDataService _inner = new InMemoryErpDataService();
-
-        public Task<StockInfo> GetStockAsync(string productCode, CancellationToken ct = default)
+        public override Task<ErpPage<StockInfo>> ListStockAsync(StockQuery query, CancellationToken ct = default)
             => throw new InvalidOperationException("SELECT * FROM Items");
-
-        public Task<OrderStatusInfo> GetOrderStatusAsync(string orderCode, CancellationToken ct = default)
-            => _inner.GetOrderStatusAsync(orderCode, ct);
-
-        public Task<IReadOnlyList<StockInfo>> ListLowStockAsync(int threshold, CancellationToken ct = default)
-            => _inner.ListLowStockAsync(threshold, ct);
-
-        public Task<CustomerDebtInfo> GetCustomerDebtAsync(string customerCode, CancellationToken ct = default)
-            => _inner.GetCustomerDebtAsync(customerCode, ct);
-
-        public Task<PurchaseRequestResult> GetPurchaseRequestAsync(string requestCode, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<PurchaseRequestResult> CreatePurchaseRequestAsync(string productCode, int quantity, CancellationToken ct = default)
-            => _inner.CreatePurchaseRequestAsync(productCode, quantity, ct);
     }
 
     // Decorator đếm số lần ERP thật sự bị gọi tạo PR (dùng để biết tool có chạy hay không).
-    private sealed class CountingErpSpike : IErpDataService
+    private sealed class CountingErpSpike : DelegatingErp
     {
-        private readonly IErpDataService _inner = new InMemoryErpDataService();
-
         public int CreateCalls { get; private set; }
 
-        public Task<StockInfo> GetStockAsync(string productCode, CancellationToken ct = default)
-            => _inner.GetStockAsync(productCode, ct);
-
-        public Task<OrderStatusInfo> GetOrderStatusAsync(string orderCode, CancellationToken ct = default)
-            => _inner.GetOrderStatusAsync(orderCode, ct);
-
-        public Task<IReadOnlyList<StockInfo>> ListLowStockAsync(int threshold, CancellationToken ct = default)
-            => _inner.ListLowStockAsync(threshold, ct);
-
-        public Task<CustomerDebtInfo> GetCustomerDebtAsync(string customerCode, CancellationToken ct = default)
-            => _inner.GetCustomerDebtAsync(customerCode, ct);
-
-        public Task<PurchaseRequestResult> GetPurchaseRequestAsync(string requestCode, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<PurchaseRequestResult> CreatePurchaseRequestAsync(string productCode, int quantity, CancellationToken ct = default)
+        public override Task<PurchaseRequestResult> CreatePurchaseRequestAsync(string productCode, int quantity, CancellationToken ct = default)
         {
             CreateCalls++;
-            return _inner.CreatePurchaseRequestAsync(productCode, quantity, ct);
+            return base.CreatePurchaseRequestAsync(productCode, quantity, ct);
         }
     }
 
     // Dựng giống hệt ErpAgentService.BuildAgent (không dùng callback event: null).
-    private static AIAgent BuildAgentLikeService(IChatClient baseClient, IErpDataService erpService, IUserContext userContext)
+    private static AIAgent BuildAgentLikeService(IChatClient baseClient, DelegatingErp erpService, IUserContext userContext)
     {
         var catalog = TestToolCatalog.Default(erpService);
         var tools = catalog.Tools;
@@ -152,9 +120,9 @@ public class ToolEventsFromStreamSpikeTests
     public async Task Case1_SuccessfulTool_StreamHasCallThenResultThenText()
     {
         var client = new ScriptedChatClient(
-            [new FunctionCallContent("c1", "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-001" })],
+            [new FunctionCallContent("c1", "get_stock", new Dictionary<string, object?> { ["item"] = "SP-001" })],
             [new TextContent("Còn 124 cái")]);
-        var agent = BuildAgentLikeService(client, new InMemoryErpDataService(), new UserContext("sales_user"));
+        var agent = BuildAgentLikeService(client, new DelegatingErp(), new UserContext("sales_user"));
 
         var run = await RunAsync(agent, client, "Tồn kho SP-001?");
 
@@ -166,7 +134,7 @@ public class ToolEventsFromStreamSpikeTests
         result.Exception.Should().BeNull();
         // Thực tế: AIFunctionFactory đã serialize kết quả thành JsonElement, không còn là StockInfo.
         result.Result.Should().BeOfType<System.Text.Json.JsonElement>();
-        ((System.Text.Json.JsonElement)result.Result!).GetProperty("quantity").GetInt32().Should().Be(124);
+        ((System.Text.Json.JsonElement)result.Result!).GetProperty("data")[0].GetProperty("quantity").GetInt32().Should().Be(124);
 
         int callIdx = run.Items.FindIndex(i => i.Content is FunctionCallContent);
         int resultIdx = run.Items.FindIndex(i => i.Content is FunctionResultContent);
@@ -180,7 +148,7 @@ public class ToolEventsFromStreamSpikeTests
     public async Task Case2_ToolThrows_ResultCarriesSanitizedException()
     {
         var client = new ScriptedChatClient(
-            [new FunctionCallContent("c2", "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-001" })],
+            [new FunctionCallContent("c2", "get_stock", new Dictionary<string, object?> { ["item"] = "SP-001" })],
             [new TextContent("Có lỗi")]);
         var agent = BuildAgentLikeService(client, new ThrowingErpDataService(), new UserContext("sales_user"));
 
@@ -202,9 +170,9 @@ public class ToolEventsFromStreamSpikeTests
     {
         var userContext = new UserContext("accountant_user");
         var client = new ScriptedChatClient(
-            [new FunctionCallContent("c3", "get_customer_debt", new Dictionary<string, object?> { ["customerCode"] = "KH-001" })],
+            [new FunctionCallContent("c3", "get_customer_debt", new Dictionary<string, object?> { ["customer"] = "KH-001" })],
             [new TextContent("Không có quyền")]);
-        var agent = BuildAgentLikeService(client, new InMemoryErpDataService(), userContext);
+        var agent = BuildAgentLikeService(client, new DelegatingErp(), userContext);
 
         // Không dựng lại agent: tool get_customer_debt vẫn có mặt, chỉ người dùng đổi.
         userContext.SwitchUser("sales_user");
@@ -225,7 +193,7 @@ public class ToolEventsFromStreamSpikeTests
         var client = new ScriptedChatClient(
             [new FunctionCallContent("c4", "create_purchase_request", new Dictionary<string, object?> { ["productCode"] = "SP-003", ["quantity"] = 20 })],
             [new TextContent("Đã xử lý")]);
-        var agent = BuildAgentLikeService(client, new InMemoryErpDataService(), new UserContext("sales_user"));
+        var agent = BuildAgentLikeService(client, new DelegatingErp(), new UserContext("sales_user"));
 
         var run = await RunAsync(agent, client, "Tạo đề xuất mua 20 cái SP-003");
 
@@ -281,12 +249,12 @@ public class ToolEventsFromStreamSpikeTests
     {
         var client = new ScriptedChatClient(
             [
-                new FunctionCallContent("c7a", "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-001" }),
-                new FunctionCallContent("c7b", "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-002" }),
+                new FunctionCallContent("c7a", "get_stock", new Dictionary<string, object?> { ["item"] = "SP-001" }),
+                new FunctionCallContent("c7b", "get_stock", new Dictionary<string, object?> { ["item"] = "SP-002" }),
             ],
             [new TextContent("Xong hai mã")])
         { OneUpdatePerTurn = true };
-        var agent = BuildAgentLikeService(client, new InMemoryErpDataService(), new UserContext("sales_user"));
+        var agent = BuildAgentLikeService(client, new DelegatingErp(), new UserContext("sales_user"));
 
         var run = await RunAsync(agent, client, "Tồn kho SP-001 và SP-002?");
 

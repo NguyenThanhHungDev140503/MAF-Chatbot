@@ -1,3 +1,4 @@
+using ErpChatbot.Core.Models;
 using ErpChatbot.Infrastructure.Services;
 using FluentAssertions;
 
@@ -8,56 +9,51 @@ public class InMemoryErpDataServiceTests
     private readonly InMemoryErpDataService _service = new();
 
     [Fact]
-    public async Task GetStockAsync_ExistingProduct_ReturnsStockInfo()
+    public async Task ListStock_ByCode_ReturnsStock()
     {
-        var stock = await _service.GetStockAsync("SP-001");
-        stock.ProductCode.Should().Be("SP-001");
+        var stock = (await _service.ListStockAsync(new StockQuery("sp-001"))).Items.Should().ContainSingle().Subject;
+
         stock.ProductName.Should().Be("Bàn phím cơ K87");
         stock.Quantity.Should().Be(124);
         stock.Unit.Should().Be("cái");
     }
 
     [Fact]
-    public async Task GetStockAsync_UnknownProduct_ThrowsKeyNotFoundException()
+    public async Task ListStock_UnknownProductOrWarehouse_IsEmptyNotError()
     {
-        var act = async () => await _service.GetStockAsync("SP-999");
-        await act.Should().ThrowAsync<KeyNotFoundException>()
-            .WithMessage("*SP-999*");
+        (await _service.ListStockAsync(new StockQuery("SP-999"))).Total.Should().Be(0);
+        (await _service.ListStockAsync(new StockQuery("SP-001", "HCM"))).Total.Should().Be(0);
     }
 
     [Fact]
-    public async Task GetOrderStatusAsync_ExistingOrder_ReturnsOrderInfo()
+    public async Task ListStock_MaxQuantity_IsInclusive()
     {
-        var order = await _service.GetOrderStatusAsync("DH-1001");
-        order.OrderCode.Should().Be("DH-1001");
-        order.Customer.Should().Be("Công ty An Phát");
-        order.Status.Should().Be("Đang giao");
-        order.Eta.Should().Be("2026-10-23");
+        var items = (await _service.ListStockAsync(new StockQuery(MaxQuantity: 8))).Items;
+
+        items.Select(i => i.ProductCode).Should().Equal("SP-003", "SP-002");
     }
 
     [Fact]
-    public async Task GetOrderStatusAsync_UnknownOrder_ReturnsNotFoundStatus()
+    public async Task SearchItems_IgnoresDiacritics()
     {
-        var order = await _service.GetOrderStatusAsync("DH-9999");
-        order.Status.Should().Be("Không tìm thấy");
+        (await _service.SearchItemsAsync("man hinh")).Items.Should().ContainSingle().Which.ItemCode.Should().Be("SP-003");
     }
 
     [Fact]
-    public async Task ListLowStockAsync_Threshold10_ReturnsItemsUnderThreshold()
+    public async Task FindOrder_ReturnsDetail_OrNull()
     {
-        var items = await _service.ListLowStockAsync(10);
-        items.Should().Contain(i => i.ProductCode == "SP-002" && i.Quantity == 8);
-        items.Should().Contain(i => i.ProductCode == "SP-003" && i.Quantity == 3);
-        items.Should().NotContain(i => i.ProductCode == "SP-001");
+        var order = await _service.FindOrderAsync("dh-1001");
+
+        order!.Order.Customer.Should().Be("Công ty An Phát");
+        order.Order.Status.Should().Be(OrderStatus.Shipping);
+        (await _service.FindOrderAsync("DH-9999")).Should().BeNull();
     }
 
     [Fact]
-    public async Task GetCustomerDebtAsync_ExistingCustomer_ReturnsDebtInfo()
+    public async Task FindDebt_ReturnsDebt_OrNull()
     {
-        var debt = await _service.GetCustomerDebtAsync("KH-001");
-        debt.CustomerCode.Should().Be("KH-001");
-        debt.CustomerName.Should().Be("Công ty TNHH Ánh Dương");
-        debt.DebtAmount.Should().Be(45000000m);
+        (await _service.FindDebtAsync("KH-001"))!.DebtAmount.Should().Be(45000000m);
+        (await _service.FindDebtAsync("KH-999")).Should().BeNull();
     }
 
     [Fact]

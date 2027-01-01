@@ -83,7 +83,7 @@ public sealed class ConversationTests : IDisposable
     public async Task History_ShowsTurnsAndToolNames_ButNotRawToolResults()
     {
         var model = new ScriptedChatClient(
-            [Call("c1", "get_stock", ("productCode", "SP-001"))],
+            [Call("c1", "get_stock", ("item", "SP-001"))],
             [new TextContent("còn hàng")]);
         var service = Service(model, new UserContext("sales_user"));
 
@@ -101,7 +101,7 @@ public sealed class ConversationTests : IDisposable
         var model = new ScriptedChatClient(
             [Call("c1", "create_purchase_request", ("productCode", "SP-003"), ("quantity", 5))],
             [new TextContent("đã tạo phiếu")],
-            [Call("c2", "get_stock", ("productCode", "SP-999"))],   // mã bịa: GroundingGuard chặn
+            [Call("c2", "get_stock", ("item", "SP-999"))],   // mã bịa: GroundingGuard chặn
             [new TextContent("bạn cho mình mã đúng")]);
         var first = Service(model, new UserContext("sales_user"));
         await Say(first, "đặt mua 5 cái SP-003");
@@ -119,7 +119,7 @@ public sealed class ConversationTests : IDisposable
     public async Task LongConversation_ModelGetsRecentTurnsOnly_HistoryKeepsEverything()
     {
         var model = new ScriptedChatClient(
-            [Call("c1", "get_stock", ("productCode", "SP-001"))],
+            [Call("c1", "get_stock", ("item", "SP-001"))],
             [new TextContent("đáp 1")],
             [new TextContent("đáp 2")],
             [new TextContent("đáp 3")],
@@ -214,7 +214,7 @@ public sealed class ConversationTests : IDisposable
         var model = new ScriptedChatClient([new TextContent("a")], [new TextContent("b")]);
         var catalog = new ToolCatalog([]);
         var agent = new AgentPipeline(model, catalog, TestToolGuards.Default(user, catalog), [], Options.Create(new ErpOptions()),
-            [new ErpUserContextProvider(user)]).Build();
+            [new ErpUserContextProvider(user, TestToolCatalog.Clock)]).Build();
 
         await agent.RunAsync("hi");
         user.SwitchUser("accountant_user");

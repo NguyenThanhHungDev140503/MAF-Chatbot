@@ -16,7 +16,7 @@ public class PurchaseRequestLookupTests
     private static FunctionCallContent Lookup(string code) =>
         new("q1", "get_purchase_request", new Dictionary<string, object?> { ["requestCode"] = code });
 
-    private static async Task<string> Ask(IErpDataService erp, string username, string question, string code)
+    private static async Task<string> Ask(InMemoryErpDataService erp, string username, string question, string code)
     {
         var model = new ScriptedChatClient([Lookup(code)], [new TextContent("ok")]);
         var service = TestAgentFactory.Create(model, erp, new UserContext(username), Options.Create(new ErpOptions()));

@@ -9,6 +9,7 @@ using ErpChatbot.Core.Interfaces;
 using ErpChatbot.Core.Models;
 using ErpChatbot.Core.Models.Rbac;
 using ErpChatbot.Infrastructure.Factories;
+using ErpChatbot.Infrastructure.Http;
 using ErpChatbot.Infrastructure.Services;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.Configuration;
@@ -51,13 +52,42 @@ builder.Services.PostConfigure<LlmOptions>(opts =>
 
 // COMPOSITION ROOT
 builder.Services.AddSingleton<IUserContext>(new UserContext(envUser));
-builder.Services.AddSingleton<IErpDataService, InMemoryErpDataService>();
+// Dữ liệu ERP: mỗi nghiệp vụ một cổng đọc. Có ErpApi:BaseUrl thì đọc qua HTTP, không thì dùng ERP giả trong RAM.
+builder.Services.Configure<ErpApiOptions>(builder.Configuration.GetSection(ErpApiOptions.SectionName));
+var erpUrl = builder.Configuration[$"{ErpApiOptions.SectionName}:{nameof(ErpApiOptions.BaseUrl)}"];
+builder.Services.AddSingleton<InMemoryErpDataService>();
+// Phiếu mua luôn là ERP giả: API mẫu chưa có chỗ tạo phiếu.
+builder.Services.AddSingleton<IPurchaseRequestService>(sp => sp.GetRequiredService<InMemoryErpDataService>());
+if (string.IsNullOrWhiteSpace(erpUrl))
+{
+    builder.Services.AddSingleton<IInventoryReader>(sp => sp.GetRequiredService<InMemoryErpDataService>());
+    builder.Services.AddSingleton<IOrderReader>(sp => sp.GetRequiredService<InMemoryErpDataService>());
+    builder.Services.AddSingleton<ICustomerReader>(sp => sp.GetRequiredService<InMemoryErpDataService>());
+}
+else
+{
+    // Một HttpClient sống lâu, tự thay kết nối để nhận DNS mới.
+    var erpHttp = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
+    {
+        BaseAddress = new Uri(erpUrl.TrimEnd('/') + "/"),
+        Timeout = TimeSpan.FromSeconds(10),
+    };
+    builder.Services.AddSingleton(sp => new ErpApiClient(erpHttp, sp.GetRequiredService<IUserContext>(), sp.GetRequiredService<IOptions<ErpApiOptions>>()));
+    builder.Services.AddSingleton<IInventoryReader, HttpInventoryReader>();
+    builder.Services.AddSingleton<IOrderReader, HttpOrderReader>();
+    builder.Services.AddSingleton<ICustomerReader, HttpCustomerReader>();
+    Console.WriteLine($"Đọc dữ liệu từ ERP: {erpUrl}. Lưu ý: phiếu đề xuất mua vẫn là dữ liệu giả trong bộ nhớ.");
+}
+builder.Services.AddSingleton(new BusinessClock(TimeProvider.System));
 
 // Mỗi tool là một thứ cắm; thêm tool mới = 1 class IErpTool + 1 dòng ở đây.
+builder.Services.AddSingleton<IErpTool, SearchItemsTool>();
 builder.Services.AddSingleton<IErpTool, GetStockTool>();
 builder.Services.AddSingleton<IErpTool, ListLowStockTool>();
-builder.Services.AddSingleton<IErpTool, GetOrderStatusTool>();
+builder.Services.AddSingleton<IErpTool, ListOrdersTool>();
+builder.Services.AddSingleton<IErpTool, GetOrderTool>();
 builder.Services.AddSingleton<IErpTool, GetCustomerDebtTool>();
+builder.Services.AddSingleton<IErpTool, GetSalesSummaryTool>();
 builder.Services.AddSingleton<IErpTool, CreatePurchaseRequestTool>();
 builder.Services.AddSingleton<IErpTool, GetPurchaseRequestTool>();
 builder.Services.AddSingleton<ToolCatalog>();
@@ -66,6 +96,7 @@ builder.Services.AddSingleton<ToolCatalog>();
 builder.Services.AddScoped<IToolGuard, PermissionGuard>();
 builder.Services.AddSingleton<IToolGuard, GroundingGuard>();
 builder.Services.AddSingleton<IToolGuard, ErrorSanitizerGuard>();
+builder.Services.AddSingleton<IToolGuard, ErpFailureGuard>();
 builder.Services.AddSingleton<IChatClientFactory, ChatClientFactory>();
 builder.Services.AddSingleton(sp => sp.GetRequiredService<IChatClientFactory>().CreateClient());
 

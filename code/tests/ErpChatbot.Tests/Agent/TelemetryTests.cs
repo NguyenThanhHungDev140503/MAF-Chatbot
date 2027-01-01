@@ -28,10 +28,10 @@ public class TelemetryTests
     private sealed class CountingStockTool(Action onCall) : IErpTool
     {
         public AIFunction Function { get; } = AIFunctionFactory.Create(
-            (string productCode) =>
+            (string item) =>
             {
                 onCall();
-                return $"tồn {productCode}: 1";
+                return $"tồn {item}: 1";
             },
             name: "get_stock");
 
@@ -69,7 +69,7 @@ public class TelemetryTests
     public async Task OneChatSpanPerModelCall()
     {
         var client = new ScriptedChatClient(
-            [new FunctionCallContent("c1", "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-001" })],
+            [new FunctionCallContent("c1", "get_stock", new Dictionary<string, object?> { ["item"] = "SP-001" })],
             [new TextContent("xong")]);
         var pipeline = CreatePipeline(client, TestToolCatalog.Default(new InMemoryErpDataService()));
 
@@ -87,7 +87,7 @@ public class TelemetryTests
     {
         int calls = 0;
         var client = new ScriptedChatClient(
-            [new FunctionCallContent("c1", "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-001" })],
+            [new FunctionCallContent("c1", "get_stock", new Dictionary<string, object?> { ["item"] = "SP-001" })],
             [new TextContent("xong")]);
         var pipeline = CreatePipeline(client, new ToolCatalog([new CountingStockTool(() => calls++)]));
 
@@ -99,7 +99,7 @@ public class TelemetryTests
     // Tool luôn ném lỗi chứa chi tiết nội bộ (giả lập SQL).
     private sealed class ThrowingStockTool : IErpTool
     {
-        private static string Throw(string productCode) => throw new InvalidOperationException("SECRET-SQL: SELECT * FROM stock");
+        private static string Throw(string item) => throw new InvalidOperationException("SECRET-SQL: SELECT * FROM stock");
 
         public AIFunction Function { get; } = AIFunctionFactory.Create(Throw, name: "get_stock");
         public string Permission => ErpPermissions.InventoryRead;
@@ -110,7 +110,7 @@ public class TelemetryTests
     public async Task ToolFailure_DetailNotWrittenToSpans()
     {
         FunctionCallContent Call(string id) =>
-            new(id, "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-001" });
+            new(id, "get_stock", new Dictionary<string, object?> { ["item"] = "SP-001" });
         var client = new ScriptedChatClient([Call("c1")], [Call("c2")], [Call("c3")], [new TextContent("xong")]);
         var pipeline = CreatePipeline(client, new ToolCatalog([new ThrowingStockTool()]));
 
@@ -143,7 +143,7 @@ public class TelemetryTests
     public async Task BlockedToolSpan_Characterization()
     {
         var client = new ScriptedChatClient(
-            [new FunctionCallContent("c1", "get_customer_debt", new Dictionary<string, object?> { ["customerCode"] = "KH-001" })],
+            [new FunctionCallContent("c1", "get_customer_debt", new Dictionary<string, object?> { ["customer"] = "KH-001" })],
             [new TextContent("Không có quyền")]);
         var pipeline = CreatePipeline(client, TestToolCatalog.Default(new InMemoryErpDataService()));
 

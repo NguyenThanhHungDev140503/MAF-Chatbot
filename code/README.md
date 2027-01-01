@@ -39,3 +39,14 @@ dotnet run --project src/ErpChatbot.Cli
 - `LLM_PROVIDER`: `ollama` (mặc định)
 - `LLM_MODEL`: `llama3.2`
 - `OLLAMA_ENDPOINT`: `http://localhost:11434`
+
+### 4. Đọc dữ liệu từ API ERP (Ngày 5)
+Không cấu hình gì thì dùng ERP giả trong bộ nhớ. Để đọc qua HTTP với API mẫu:
+```bash
+dotnet run --project ../tutorial/ngay-05/ErpApi        # cửa sổ 1, cổng 5080
+ErpApi__BaseUrl=http://localhost:5080 \
+ErpApi__Tokens__sales_user=demo-hung \
+ErpApi__Tokens__accountant_user=demo-lan \
+dotnet run --project src/ErpChatbot.Cli                # cửa sổ 2
+```
+Token thật đặt trong `appsettings.Local.json` (mục `ErpApi:Tokens`), không đưa vào git. Phiếu đề xuất mua vẫn là dữ liệu giả.

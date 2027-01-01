@@ -12,7 +12,7 @@ namespace ErpChatbot.Tests.Agent;
 
 public class ErpReportServiceTests
 {
-    private const string MatchingJson = """{"items":[{"productCode":"SP-002","quantity":8},{"productCode":"SP-003","quantity":3}]}""";
+    private const string MatchingJson = """{"items":[{"productCode":"SP-002","warehouse":"HN","quantity":8},{"productCode":"SP-003","warehouse":"HN","quantity":3}]}""";
 
     private static ErpReportService CreateService(ScriptedChatClient client, IUserContext user)
     {
@@ -76,7 +76,7 @@ public class ErpReportServiceTests
     [Fact]
     public async Task ModelIncludesWrongItem_FailsValidation()
     {
-        const string json = """{"items":[{"productCode":"SP-002","quantity":8},{"productCode":"SP-003","quantity":3},{"productCode":"SP-001","quantity":124}]}""";
+        const string json = """{"items":[{"productCode":"SP-002","warehouse":"HN","quantity":8},{"productCode":"SP-003","warehouse":"HN","quantity":3},{"productCode":"SP-001","warehouse":"HN","quantity":124}]}""";
         var client = ToolThenJson(10, json);
 
         var result = await CreateService(client, new UserContext("sales_user")).GetLowStockReportAsync(10);
@@ -87,7 +87,7 @@ public class ErpReportServiceTests
     [Fact]
     public async Task ModelInventsUnknownCode_FailsValidation()
     {
-        const string json = """{"items":[{"productCode":"SP-999","quantity":5}]}""";
+        const string json = """{"items":[{"productCode":"SP-999","warehouse":"HN","quantity":5}]}""";
         var client = ToolThenJson(10, json);
 
         var result = await CreateService(client, new UserContext("sales_user")).GetLowStockReportAsync(10);
@@ -99,7 +99,7 @@ public class ErpReportServiceTests
     public async Task ModelReportsWrongQuantity_FailsValidation()
     {
         // SP-002 thật là 8; model ghi 5 vẫn nằm trong khoảng [0, 10) nhưng sai so với ERP.
-        const string json = """{"items":[{"productCode":"SP-002","quantity":5},{"productCode":"SP-003","quantity":3}]}""";
+        const string json = """{"items":[{"productCode":"SP-002","warehouse":"HN","quantity":5},{"productCode":"SP-003","warehouse":"HN","quantity":3}]}""";
         var client = ToolThenJson(10, json);
 
         var result = await CreateService(client, new UserContext("sales_user")).GetLowStockReportAsync(10);
@@ -111,7 +111,7 @@ public class ErpReportServiceTests
     [Fact]
     public async Task ModelRepeatsAnItem_FailsValidation()
     {
-        const string json = """{"items":[{"productCode":"SP-002","quantity":8},{"productCode":"SP-002","quantity":8},{"productCode":"SP-003","quantity":3}]}""";
+        const string json = """{"items":[{"productCode":"SP-002","warehouse":"HN","quantity":8},{"productCode":"SP-002","warehouse":"HN","quantity":8},{"productCode":"SP-003","warehouse":"HN","quantity":3}]}""";
         var client = ToolThenJson(10, json);
 
         var result = await CreateService(client, new UserContext("sales_user")).GetLowStockReportAsync(10);

@@ -11,6 +11,7 @@ public class UserContext : IUserContext
         {
             ErpPermissions.InventoryRead,
             ErpPermissions.OrdersRead,
+            ErpPermissions.SalesRead,
             ErpPermissions.PurchaseRequestCreate,
             ErpPermissions.PurchaseRequestRead
         });
@@ -32,6 +33,7 @@ public class UserContext : IUserContext
         {
             ErpPermissions.InventoryRead,
             ErpPermissions.OrdersRead,
+            ErpPermissions.SalesRead,
             ErpPermissions.DebtRead,
             ErpPermissions.PurchaseRequestCreate,
             ErpPermissions.PurchaseRequestRead

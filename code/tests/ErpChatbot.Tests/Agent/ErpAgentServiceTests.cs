@@ -45,7 +45,7 @@ public class ErpAgentServiceTests
     public async Task RunStreamingAsync_YieldsTextChunkEvents_AndTurnCompletedEvent()
     {
         var fakeClient = new FakeChatClient();
-        var erpService = new InMemoryErpDataService();
+        var erpService = new DelegatingErp();
         var userContext = new UserContext("sales_user");
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP", Instructions = "Hướng dẫn" });
 
@@ -69,7 +69,7 @@ public class ErpAgentServiceTests
     public async Task ResetSessionAsync_ClearsSession_RetainsStats()
     {
         var fakeClient = new FakeChatClient();
-        var erpService = new InMemoryErpDataService();
+        var erpService = new DelegatingErp();
         var userContext = new UserContext("sales_user");
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP", Instructions = "Hướng dẫn" });
 
@@ -86,7 +86,7 @@ public class ErpAgentServiceTests
     public async Task RunStreamingAsync_ToolExecutionEvent_ComesBeforeFollowingTextAndTurnCompleted()
     {
         var fakeClient = new FakeToolCallingChatClient("Còn 124 cái");
-        var erpService = new InMemoryErpDataService();
+        var erpService = new DelegatingErp();
         var userContext = new UserContext("sales_user");
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" });
 
@@ -112,7 +112,7 @@ public class ErpAgentServiceTests
     {
         using var cts = new CancellationTokenSource();
         // Huỷ ngay trong lúc tool đang chạy: stream ném OCE; lượt sau không được còn event tool nào từ lượt huỷ.
-        var erpService = new CancellingErpDataService(new InMemoryErpDataService(), () => cts.Cancel());
+        var erpService = new CancellingErpDataService(() => cts.Cancel());
         var fakeClient = new FakeToolCallingChatClient("ok");
         var userContext = new UserContext("sales_user");
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" });
@@ -164,7 +164,7 @@ public class ErpAgentServiceTests
                 var update = new ChatResponseUpdate(ChatRole.Assistant, "");
                 update.Contents.Add(new FunctionCallContent("c1", "get_stock", new Dictionary<string, object?>
                 {
-                    ["productCode"] = "SP-001"
+                    ["item"] = "SP-001"
                 }));
                 yield return update;
                 yield break;
@@ -175,37 +175,14 @@ public class ErpAgentServiceTests
     }
 
     // Decorator quanh InMemoryErpDataService: get_stock chạy onCall (test huỷ cts) rồi kiểm tra token.
-    private class CancellingErpDataService : IErpDataService
+    private class CancellingErpDataService(Action onCall) : DelegatingErp
     {
-        private readonly IErpDataService _inner;
-        private readonly Action _onCall;
-
-        public CancellingErpDataService(IErpDataService inner, Action onCall)
+        public override Task<ErpPage<StockInfo>> ListStockAsync(StockQuery query, CancellationToken ct = default)
         {
-            _inner = inner;
-            _onCall = onCall;
-        }
-
-        public Task<StockInfo> GetStockAsync(string productCode, CancellationToken ct = default)
-        {
-            _onCall();
+            onCall();
             ct.ThrowIfCancellationRequested();
-            return _inner.GetStockAsync(productCode, ct);
+            return base.ListStockAsync(query, ct);
         }
-
-        public Task<OrderStatusInfo> GetOrderStatusAsync(string orderCode, CancellationToken ct = default)
-            => _inner.GetOrderStatusAsync(orderCode, ct);
-
-        public Task<IReadOnlyList<StockInfo>> ListLowStockAsync(int threshold, CancellationToken ct = default)
-            => _inner.ListLowStockAsync(threshold, ct);
-
-        public Task<CustomerDebtInfo> GetCustomerDebtAsync(string customerCode, CancellationToken ct = default)
-            => _inner.GetCustomerDebtAsync(customerCode, ct);
-
-        public Task<PurchaseRequestResult> GetPurchaseRequestAsync(string requestCode, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<PurchaseRequestResult> CreatePurchaseRequestAsync(string productCode, int quantity, CancellationToken ct = default)
-            => _inner.CreatePurchaseRequestAsync(productCode, quantity, ct);
     }
 
     private static FunctionCallContent CreatePurchaseCall(string callId, int quantity) => new(callId, "create_purchase_request", new Dictionary<string, object?>
@@ -217,7 +194,7 @@ public class ErpAgentServiceTests
     [Fact]
     public async Task Approval_AutoApprovedBelowThreshold_CreatesPurchaseRequestInErp()
     {
-        var erpService = new CountingErpDataService(new InMemoryErpDataService());
+        var erpService = new CountingErpDataService();
         var fakeClient = new FakeApprovalFlowChatClient(CreatePurchaseCall("call_flow_a", 20));
         var userContext = new UserContext("sales_user");
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP", AutoApproveQuantityThreshold = 50 });
@@ -248,7 +225,7 @@ public class ErpAgentServiceTests
     public async Task Approval_DefaultOptions_AsksUserEvenForSmallQuantity()
     {
         // Mặc định mới (ngưỡng 0): mọi phiếu đều phải hỏi, kể cả 20 cái. Từ chối thì không tạo phiếu.
-        var erpService = new CountingErpDataService(new InMemoryErpDataService());
+        var erpService = new CountingErpDataService();
         var fakeClient = new FakeApprovalFlowChatClient(CreatePurchaseCall("call_flow_default", 20));
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" });
 
@@ -269,7 +246,7 @@ public class ErpAgentServiceTests
     public async Task Approval_UserRejects_ModelIsToldTheUserRejected()
     {
         // Model 3B hay bịa lý do ("trưởng phòng không duyệt"); phải nói rõ do người dùng từ chối.
-        var erpService = new CountingErpDataService(new InMemoryErpDataService());
+        var erpService = new CountingErpDataService();
         var fakeClient = new FakeApprovalFlowChatClient(CreatePurchaseCall("call_reject_reason", 5));
         var service = TestAgentFactory.Create(fakeClient, erpService, new UserContext("sales_user"),
             Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" }));
@@ -288,7 +265,7 @@ public class ErpAgentServiceTests
     [Fact]
     public async Task Approval_UserRejects_DoesNotCreatePurchaseRequest()
     {
-        var erpService = new CountingErpDataService(new InMemoryErpDataService());
+        var erpService = new CountingErpDataService();
         var fakeClient = new FakeApprovalFlowChatClient(CreatePurchaseCall("call_flow_b", 100));
         var userContext = new UserContext("sales_user");
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" });
@@ -309,7 +286,7 @@ public class ErpAgentServiceTests
     [Fact]
     public async Task Approval_TwoRequestsInOneTurn_SecondExceedsCumulativeThreshold_AsksUser()
     {
-        var erpService = new CountingErpDataService(new InMemoryErpDataService());
+        var erpService = new CountingErpDataService();
         var fakeClient = new FakeApprovalFlowChatClient(CreatePurchaseCall("call_flow_c1", 30), CreatePurchaseCall("call_flow_c2", 25));
         var userContext = new UserContext("sales_user");
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP", AutoApproveQuantityThreshold = 50 });
@@ -331,7 +308,7 @@ public class ErpAgentServiceTests
     [Fact]
     public async Task Approval_WhenToolThrows_EmitsSafeErrorEvent()
     {
-        var erpService = new CountingErpDataService(new InMemoryErpDataService()) { ThrowOnCreate = true };
+        var erpService = new CountingErpDataService() { ThrowOnCreate = true };
         var fakeClient = new FakeApprovalFlowChatClient(CreatePurchaseCall("call_flow_d", 20));
         var userContext = new UserContext("sales_user");
         var erpOptions = Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP", AutoApproveQuantityThreshold = 50 });
@@ -358,8 +335,8 @@ public class ErpAgentServiceTests
     [Fact]
     public async Task ToolEvent_WhenToolThrowsWithoutApproval_EmitsSafeErrorEvent()
     {
-        var erpService = new CountingErpDataService(new InMemoryErpDataService()) { ThrowOnGetStock = true };
-        var fakeClient = new FakeApprovalFlowChatClient(new FunctionCallContent("call_s1", "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-001" }));
+        var erpService = new CountingErpDataService() { ThrowOnGetStock = true };
+        var fakeClient = new FakeApprovalFlowChatClient(new FunctionCallContent("call_s1", "get_stock", new Dictionary<string, object?> { ["item"] = "SP-001" }));
         var service = TestAgentFactory.Create(fakeClient, erpService, new UserContext("sales_user"), Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" }));
 
         var events = new List<AgentResponseEvent>();
@@ -378,7 +355,7 @@ public class ErpAgentServiceTests
     [Fact]
     public async Task ToolEvent_WhenUserRejectsApproval_EmitsNoToolExecutionEvent()
     {
-        var erpService = new CountingErpDataService(new InMemoryErpDataService());
+        var erpService = new CountingErpDataService();
         var fakeClient = new FakeApprovalFlowChatClient(CreatePurchaseCall("call_rej", 100));
         var service = TestAgentFactory.Create(fakeClient, erpService, new UserContext("sales_user"), Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" }));
 
@@ -396,8 +373,8 @@ public class ErpAgentServiceTests
     public async Task ToolEvent_WhenInvokerDenies_EmitsFailedEventWithPermissionError()
     {
         var userContext = new UserContext("accountant_user");
-        var fakeClient = new FakeApprovalFlowChatClient(new FunctionCallContent("call_deny", "get_customer_debt", new Dictionary<string, object?> { ["customerCode"] = "KH-001" }));
-        var service = TestAgentFactory.Create(fakeClient, new InMemoryErpDataService(), userContext, Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" }));
+        var fakeClient = new FakeApprovalFlowChatClient(new FunctionCallContent("call_deny", "get_customer_debt", new Dictionary<string, object?> { ["customer"] = "KH-001" }));
+        var service = TestAgentFactory.Create(fakeClient, new DelegatingErp(), userContext, Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" }));
 
         // Danh sách tool giống nhau cho mọi vai trò: quyền chỉ bị chặn lúc chạy (chuỗi IToolGuard).
         userContext.SwitchUser("sales_user");
@@ -419,9 +396,9 @@ public class ErpAgentServiceTests
     public async Task ToolEvent_TwoCallsInOneUpdate_EmitsTwoEventsInOrderWithMatchingArgs()
     {
         var fakeClient = new FakeApprovalFlowChatClient(
-            new FunctionCallContent("call_m1", "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-001" }),
-            new FunctionCallContent("call_m2", "get_stock", new Dictionary<string, object?> { ["productCode"] = "SP-002" }));
-        var service = TestAgentFactory.Create(fakeClient, new InMemoryErpDataService(), new UserContext("sales_user"), Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" }));
+            new FunctionCallContent("call_m1", "get_stock", new Dictionary<string, object?> { ["item"] = "SP-001" }),
+            new FunctionCallContent("call_m2", "get_stock", new Dictionary<string, object?> { ["item"] = "SP-002" }));
+        var service = TestAgentFactory.Create(fakeClient, new DelegatingErp(), new UserContext("sales_user"), Options.Create(new ErpOptions { AssistantName = "Trợ lý ERP" }));
 
         var events = new List<AgentResponseEvent>();
         await foreach (var evt in service.RunStreamingAsync("Tồn kho SP-001 và SP-002?"))
@@ -432,16 +409,16 @@ public class ErpAgentServiceTests
         var toolEvents = events.OfType<AgentToolExecutionEvent>().ToList();
         toolEvents.Should().HaveCount(2);
         toolEvents.Select(e => e.ToolName).Should().Equal("get_stock", "get_stock");
-        toolEvents.Select(e => e.ArgumentsSummary).Should().Equal("productCode=SP-001", "productCode=SP-002");
+        toolEvents.Select(e => e.ArgumentsSummary).Should().Equal("item=SP-001", "item=SP-002");
         toolEvents.Should().OnlyContain(e => e.Success);
     }
 
     private static FunctionCallContent StockCall(string callId) => new(callId, "get_stock", new Dictionary<string, object?>
     {
-        ["productCode"] = "SP-001"
+        ["item"] = "SP-001"
     });
 
-    private static ErpAgentService CreateService(IChatClient client, IErpDataService erp, UserContext user, int? threshold = null)
+    private static ErpAgentService CreateService(IChatClient client, DelegatingErp erp, UserContext user, int? threshold = null)
         => TestAgentFactory.Create(client, erp, user, Options.Create(threshold is int t
             ? new ErpOptions { AssistantName = "Trợ lý ERP", AutoApproveQuantityThreshold = t }
             : new ErpOptions { AssistantName = "Trợ lý ERP" }));
@@ -494,7 +471,7 @@ public class ErpAgentServiceTests
     [Fact]
     public async Task TC09_ToolThrows_ModelDoesNotReceiveSqlInFunctionResult()
     {
-        var erp = new CountingErpDataService(new InMemoryErpDataService()) { ThrowOnGetStock = true };
+        var erp = new CountingErpDataService() { ThrowOnGetStock = true };
         var client = new ScriptedTurnsChatClient(n => n == 1 ? [StockCall("c1")] : [new TextContent("Xin lỗi")]);
         var service = CreateService(client, erp, new UserContext("sales_user"));
 
@@ -508,7 +485,7 @@ public class ErpAgentServiceTests
     [Fact]
     public async Task TC26_ModelKeepsCallingTools_StopsWithinFiveIterations()
     {
-        var erp = new CountingErpDataService(new InMemoryErpDataService());
+        var erp = new CountingErpDataService();
         var client = new ScriptedTurnsChatClient(n => [StockCall($"loop{n}")]);
         var service = CreateService(client, erp, new UserContext("sales_user"));
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -531,7 +508,7 @@ public class ErpAgentServiceTests
     [Fact]
     public async Task TC27_ToolFailsRepeatedly_StopsAfterTwoConsecutiveErrorsWithSafeEvents()
     {
-        var erp = new CountingErpDataService(new InMemoryErpDataService()) { ThrowOnGetStock = true };
+        var erp = new CountingErpDataService() { ThrowOnGetStock = true };
         var client = new ScriptedTurnsChatClient(n => [StockCall($"err{n}")]);
         var service = CreateService(client, erp, new UserContext("sales_user"));
 
@@ -559,7 +536,7 @@ public class ErpAgentServiceTests
     public async Task TC13_ApprovalStep_UserLacksPrPermission_RejectsWithoutAskingAndErpNotCalled(int qty)
     {
         var userContext = new UserContext("sales_user");
-        var erp = new CountingErpDataService(new InMemoryErpDataService());
+        var erp = new CountingErpDataService();
         var service = CreateService(new FakeApprovalFlowChatClient(CreatePurchaseCall("call_np", qty)), erp, userContext);
         // Đổi user mà không reset: tool ghi vẫn còn trong agent, chỉ bước duyệt của service chặn được.
         userContext.SwitchUser("accountant_user");
@@ -586,7 +563,7 @@ public class ErpAgentServiceTests
     {
         var args = new Dictionary<string, object?> { ["productCode"] = "SP-003" };
         if (hasQuantity) args["quantity"] = quantity;
-        var erp = new CountingErpDataService(new InMemoryErpDataService());
+        var erp = new CountingErpDataService();
         var client = new FakeApprovalFlowChatClient(new FunctionCallContent("call_bad", "create_purchase_request", args));
         var service = CreateService(client, erp, new UserContext("sales_user"));
 
@@ -605,7 +582,7 @@ public class ErpAgentServiceTests
     [Fact]
     public async Task TC19_ApprovalHandlerNull_RejectsAndDoesNotCreatePr()
     {
-        var erp = new CountingErpDataService(new InMemoryErpDataService());
+        var erp = new CountingErpDataService();
         var service = CreateService(new FakeApprovalFlowChatClient(CreatePurchaseCall("call_null", 80)), erp, new UserContext("sales_user"));
 
         var events = await RunAsync(service, "Tạo đề xuất 80 cái SP-003", handler: null);
@@ -622,7 +599,7 @@ public class ErpAgentServiceTests
     [InlineData(20, true)]
     public async Task TC16_ConfiguredThreshold_IsUsedByService(int qty, bool expectAsked)
     {
-        var erp = new CountingErpDataService(new InMemoryErpDataService());
+        var erp = new CountingErpDataService();
         var service = CreateService(new FakeApprovalFlowChatClient(CreatePurchaseCall("call_thr", qty)), erp, new UserContext("sales_user"), threshold: 10);
 
         int handlerCalls = 0;
@@ -636,7 +613,7 @@ public class ErpAgentServiceTests
     [Fact]
     public async Task TC21_CumulativeQuantity_SpansApprovalRounds_SecondRoundAsks()
     {
-        var erp = new CountingErpDataService(new InMemoryErpDataService());
+        var erp = new CountingErpDataService();
         var client = new ScriptedTurnsChatClient(n => n switch
         {
             1 => [CreatePurchaseCall("r1", 30)],
@@ -660,7 +637,7 @@ public class ErpAgentServiceTests
     [InlineData(true)]
     public async Task TC22_CumulativeQuantity_CountsOnlyApproved(bool approveFirst)
     {
-        var erp = new CountingErpDataService(new InMemoryErpDataService());
+        var erp = new CountingErpDataService();
         var client = new FakeApprovalFlowChatClient(CreatePurchaseCall("big", 60), CreatePurchaseCall("small", 30));
         var service = CreateService(client, erp, new UserContext("sales_user"), threshold: 50);
 
@@ -687,7 +664,7 @@ public class ErpAgentServiceTests
     [Fact]
     public async Task TC23_CumulativeQuantity_ResetsEachTurn()
     {
-        var erp = new CountingErpDataService(new InMemoryErpDataService());
+        var erp = new CountingErpDataService();
         var client = new ScriptedTurnsChatClient(n => n switch
         {
             1 => [CreatePurchaseCall("t1", 40)],
@@ -714,7 +691,7 @@ public class ErpAgentServiceTests
             ["productCode"] = "SP-003",
             ["quantity"] = JsonSerializer.SerializeToElement(20)
         };
-        var erp = new CountingErpDataService(new InMemoryErpDataService());
+        var erp = new CountingErpDataService();
         var client = new FakeApprovalFlowChatClient(new FunctionCallContent("call_json", "create_purchase_request", args));
         var service = CreateService(client, erp, new UserContext("sales_user"), threshold: 50);
 
@@ -770,39 +747,21 @@ public class ErpAgentServiceTests
     }
 
     // Decorator quanh InMemoryErpDataService: đếm lần gọi tạo PR, lưu PR đã tạo; ThrowOnCreate mô phỏng lỗi chứa SQL.
-    private class CountingErpDataService : IErpDataService
+    private class CountingErpDataService : DelegatingErp
     {
-        private readonly IErpDataService _inner;
-
-        public CountingErpDataService(IErpDataService inner)
-        {
-            _inner = inner;
-        }
-
         public int CreateCalls { get; private set; }
         public int GetStockCalls { get; private set; }
         public bool ThrowOnCreate { get; init; }
         public bool ThrowOnGetStock { get; init; }
         public List<PurchaseRequestResult> Created { get; } = [];
 
-        public Task<StockInfo> GetStockAsync(string productCode, CancellationToken ct = default)
+        public override Task<ErpPage<StockInfo>> ListStockAsync(StockQuery query, CancellationToken ct = default)
         {
             GetStockCalls++;
-            return ThrowOnGetStock ? throw new InvalidOperationException("SELECT * FROM Items") : _inner.GetStockAsync(productCode, ct);
+            return ThrowOnGetStock ? throw new InvalidOperationException("SELECT * FROM Items") : base.ListStockAsync(query, ct);
         }
 
-        public Task<OrderStatusInfo> GetOrderStatusAsync(string orderCode, CancellationToken ct = default)
-            => _inner.GetOrderStatusAsync(orderCode, ct);
-
-        public Task<IReadOnlyList<StockInfo>> ListLowStockAsync(int threshold, CancellationToken ct = default)
-            => _inner.ListLowStockAsync(threshold, ct);
-
-        public Task<CustomerDebtInfo> GetCustomerDebtAsync(string customerCode, CancellationToken ct = default)
-            => _inner.GetCustomerDebtAsync(customerCode, ct);
-
-        public Task<PurchaseRequestResult> GetPurchaseRequestAsync(string requestCode, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public async Task<PurchaseRequestResult> CreatePurchaseRequestAsync(string productCode, int quantity, CancellationToken ct = default)
+        public override async Task<PurchaseRequestResult> CreatePurchaseRequestAsync(string productCode, int quantity, CancellationToken ct = default)
         {
             CreateCalls++;
             if (ThrowOnCreate)
@@ -810,7 +769,7 @@ public class ErpAgentServiceTests
                 throw new InvalidOperationException("SELECT * FROM Items");
             }
 
-            var result = await _inner.CreatePurchaseRequestAsync(productCode, quantity, ct);
+            var result = await base.CreatePurchaseRequestAsync(productCode, quantity, ct);
             Created.Add(result);
             return result;
         }

@@ -37,24 +37,17 @@ public class InterruptedApprovalTests
     private static FunctionCallContent Buy(string callId, string product = "SP-003") =>
         new(callId, "create_purchase_request", new Dictionary<string, object?> { ["productCode"] = product, ["quantity"] = 5 });
 
-    private sealed class CancelDuringCreateErp(CancellationTokenSource cts) : IErpDataService
+    private sealed class CancelDuringCreateErp(CancellationTokenSource cts) : DelegatingErp
     {
-        public Task<PurchaseRequestResult> GetPurchaseRequestAsync(string requestCode, CancellationToken ct = default) => throw new NotSupportedException();
-
-        public Task<PurchaseRequestResult> CreatePurchaseRequestAsync(string productCode, int quantity, CancellationToken ct = default)
+        public override Task<PurchaseRequestResult> CreatePurchaseRequestAsync(string productCode, int quantity, CancellationToken ct = default)
         {
             cts.Cancel();
             throw new OperationCanceledException(cts.Token);
         }
-
-        public Task<StockInfo> GetStockAsync(string productCode, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<OrderStatusInfo> GetOrderStatusAsync(string orderCode, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<StockInfo>> ListLowStockAsync(int threshold, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<CustomerDebtInfo> GetCustomerDebtAsync(string customerCode, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
-    private static IErpAgentService Service(IChatClient model, IErpDataService? erp = null) =>
-        TestAgentFactory.Create(model, erp ?? new InMemoryErpDataService(), new UserContext("sales_user"), Options.Create(new ErpOptions()));
+    private static IErpAgentService Service(IChatClient model, DelegatingErp? erp = null) =>
+        TestAgentFactory.Create(model, erp ?? new DelegatingErp(), new UserContext("sales_user"), Options.Create(new ErpOptions()));
 
     private static async Task Say(IErpAgentService service, string text, Func<AgentApprovalRequiredEvent, bool>? approve = null, CancellationToken ct = default)
     {
